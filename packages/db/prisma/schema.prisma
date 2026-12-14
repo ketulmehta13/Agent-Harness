@@ -1,0 +1,65 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Mirrors the RunEvent "status" values in the spec.
+enum RunStatus {
+  QUEUED
+  RUNNING
+  WAITING_APPROVAL
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum RunSource {
+  chat
+  cron
+  webhook
+  api
+}
+
+enum StepKind {
+  llm
+  tool
+}
+
+model Run {
+  id             String    @id @default(cuid())
+  userId         String
+  source         RunSource
+  task           String
+  status         RunStatus @default(QUEUED)
+  // Same key sent twice by a trigger -> same run, never a duplicate.
+  idempotencyKey String    @unique
+  threadId       String?
+  error          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  finishedAt     DateTime?
+  steps          Step[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model Step {
+  id         String   @id @default(cuid())
+  runId      String
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  index      Int
+  kind       StepKind
+  name       String? // tool name for tool steps
+  input      Json?
+  output     Json?
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  // One row per (run, step): lets saveStep upsert, so an activity retry never duplicates.
+  @@unique([runId, index])
+}
