@@ -55,10 +55,16 @@ const tools = proxyActivities<typeof activities>({
   retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
 });
 
-export async function agentWorkflow(req: RunRequest): Promise<RunResult> {
-  // The workflow id is derived from the idempotency key, so it doubles as a stable run id.
-  const runId = workflowInfo().workflowId;
-  const limits = DEFAULT_LIMITS;
+export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
+  const info = workflowInfo();
+  // Temporal's id for this execution. Unique per run even when a thread reuses the workflow id;
+  // (runId, stepIndex) is the idempotency key for side-effecting activities (rule 2).
+  const runId = info.runId;
+  // Events go out on the workflow id, so one stream follows a whole thread.
+  const workflowId = info.workflowId;
+  // A schedule starts every firing with the same args; its workflow id (Temporal appends the
+  // firing time) is what makes each firing a distinct run.
+  const req: RunRequest = input.source === "cron" ? { ...input, idempotencyKey: workflowId } : input;
   // Date.now() here is Temporal's deterministic workflow clock (replays return the recorded time).
   const startedAt = Date.now();
 
@@ -75,7 +81,11 @@ export async function agentWorkflow(req: RunRequest): Promise<RunResult> {
   const inbox: string[] = [];
   let stopRequested = false;
   let waiting: { info: PendingApproval; decision?: boolean } | null = null;
-  setHandler(messageSignal, (text) => void inbox.push(text));
+  setHandler(messageSignal, (msg) => {
+    // signalWithStart's copy of the task we were started with: already in the first message.
+    if (msg.key !== undefined && msg.key === input.idempotencyKey) return;
+    inbox.push(msg.text);
+  });
   setHandler(stopSignal, () => void (stopRequested = true));
   setHandler(approvalSignal, (approved) => {
     // Only the first answer to the current request counts; a stray or late answer can't approve the next one.
@@ -86,7 +96,7 @@ export async function agentWorkflow(req: RunRequest): Promise<RunResult> {
   // Events are best-effort: a Redis hiccup must never fail the run.
   const emit = async (event: RunEvent) => {
     try {
-      await events.publishEvent({ runId, event });
+      await events.publishEvent({ workflowId, event });
     } catch {
       /* already retried by Temporal */
     }
@@ -134,12 +144,14 @@ export async function agentWorkflow(req: RunRequest): Promise<RunResult> {
   };
 
   try {
-    const config = await db.startRun({ runId, req });
+    const config = await db.startRun({ runId, workflowId, req });
+    const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
     await emit({ type: "status", status: "RUNNING" });
 
-    const sbx = await sandboxes.createSandbox({ runId });
+    const sbx = await sandboxes.createSandbox({ runId, ...(config.allowOut ? { allowOut: config.allowOut } : {}) });
     sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
-    const system = systemPrompt(sbx.description);
+    const system = systemPrompt(sbx.description, config.instructions);
+    const llmOpts = { tools: config.tools, ...(config.model ? { model: config.model } : {}) };
     const messages: Msg[] = [{ role: "user", content: firstMessage(req.task, req.context, startedAt) }];
 
     while (step < limits.maxSteps) {
@@ -155,7 +167,7 @@ export async function agentWorkflow(req: RunRequest): Promise<RunResult> {
       }
       step++;
 
-      const res = await llm.callLLM({ system, messages });
+      const res = await llm.callLLM({ system, messages, ...llmOpts });
       addUsage(usage, res.usage);
       cost += res.costUsd;
       await db.saveStep({
@@ -205,10 +217,10 @@ export async function agentWorkflow(req: RunRequest): Promise<RunResult> {
           if (outcome === "CANCELLED") return await finish("CANCELLED", { error: "stopped by user while waiting for approval" });
           out =
             outcome === "APPROVED"
-              ? await tools.runTool({ runId, sandboxId, step, index: idx, call })
+              ? await tools.runTool({ runId, workflowId, sandboxId, step, index: idx, call })
               : await skipTool(call, idx, outcome === "REJECTED" ? "rejected" : "timed_out");
         } else {
-          out = await tools.runTool({ runId, sandboxId, step, index: idx, call });
+          out = await tools.runTool({ runId, workflowId, sandboxId, step, index: idx, call });
         }
         await emit({ type: "tool_result", step, name: call.name, output: out.output, durationMs: out.durationMs });
         results.push({ toolCallId: call.id, output: out.output, isError: out.isError });

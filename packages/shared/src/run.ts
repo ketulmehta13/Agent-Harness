@@ -10,6 +10,8 @@ export type RunRequest = {
   context?: unknown;
   idempotencyKey: string;
   threadId?: string;
+  /** Saved agent config to run with (prompt, model, tools, limits). Absent = harness defaults. */
+  agentId?: string;
 };
 
 export const RunRequestSchema = z.object({
@@ -19,6 +21,7 @@ export const RunRequestSchema = z.object({
   context: z.unknown().optional(),
   idempotencyKey: z.string().min(1),
   threadId: z.string().min(1).optional(),
+  agentId: z.string().min(1).optional(),
 });
 
 /** Validates an external payload and returns it in the exact RunRequest shape (no `undefined` keys). */
@@ -31,5 +34,6 @@ export function parseRunRequest(input: unknown): RunRequest {
     idempotencyKey: r.idempotencyKey,
     ...(r.context !== undefined ? { context: r.context } : {}),
     ...(r.threadId !== undefined ? { threadId: r.threadId } : {}),
+    ...(r.agentId !== undefined ? { agentId: r.agentId } : {}),
   };
 }

@@ -1,0 +1,16 @@
+import type { PrismaClient } from "@harness/db";
+import type { ApiConfig } from "../config.js";
+import type { RunControl } from "../services/control.js";
+import type { EventBus } from "../services/events.js";
+import type { TokenSigner } from "./jwt.js";
+
+/** Everything the routes use, passed in so tests can swap Temporal and Redis for fakes. */
+export type AppDeps = {
+  db: PrismaClient;
+  control: RunControl;
+  events: EventBus;
+  config: ApiConfig;
+  tokens: TokenSigner;
+  /** Receives work that continues after the response (webhook processing). Tests await it. */
+  track?: (work: Promise<unknown>) => void;
+};

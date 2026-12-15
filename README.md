@@ -47,7 +47,27 @@ pnpm typecheck
 temporal server start-dev     # UI at http://localhost:8233
 pnpm worker
 pnpm start-run
+
+# control-plane API (Phase 5), with the two above running
+pnpm api                      # http://localhost:4000 (needs JWT_SECRET in .env)
 ```
+
+`pnpm test` needs Postgres running (`docker compose up -d`): the API tests use a separate `harness_test` database, created and migrated automatically.
+
+### API
+
+| Method | Path | |
+|---|---|---|
+| POST | `/auth/register`, `/auth/login` | `{email, password}` → `{token}` (JWT, send as `Authorization: Bearer`) |
+| GET/POST/PATCH | `/agents`, `/agents/:id` | agent configs: name, systemPrompt, model, tools, maxSteps, allowOut |
+| POST | `/runs` | `{task, agentId?, threadId?, idempotencyKey?, context?}`; same thread while running = a message |
+| GET | `/runs?status=&agentId=&limit=&cursor=` · `/runs/:id` | list (cursor paging) · one run with steps and approvals |
+| POST | `/runs/:id/messages` · `/runs/:id/approvals/:approvalId` · `/runs/:id/cancel` | `{text}` · `{approved}` · stop |
+| GET | `/runs/:id/stream` | SSE, one RunEvent JSON per message (`?access_token=` for EventSource) |
+| POST | `/webhooks/github` | `issues.opened` starts a run (needs `GITHUB_WEBHOOK_SECRET`, `GITHUB_WEBHOOK_AGENT_ID`) |
+| GET/POST/DELETE | `/schedules`, `/schedules/:id` | `{task, agentId?, cron \| intervalSeconds}`, overlap policy SKIP |
+
+To receive real GitHub webhooks locally, relay them with smee: `npx smee-client --target http://localhost:4000/webhooks/github` and use the printed smee.io URL as the repo webhook's payload URL (content type `application/json`, secret = `GITHUB_WEBHOOK_SECRET`, event: Issues).
 
 ## Progress
 
@@ -56,7 +76,7 @@ pnpm start-run
 - [x] Phase 2: E2B sandbox (`pnpm demo:e2b`)
 - [x] Phase 3: durable loop with Temporal (`pnpm worker` + `pnpm start-run`)
 - [x] Phase 4: human in the loop (`pnpm start-run --task git` + `pnpm approve-run <runId> yes|no`)
-- [ ] Phase 5: triggers and API
+- [x] Phase 5: triggers and API (`pnpm api`)
 - [ ] Phase 6: context engineering
 - [ ] Phase 7: memory and helpers
 - [ ] Phase 8: always-on and evals

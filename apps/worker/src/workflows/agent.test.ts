@@ -10,8 +10,9 @@ import { bundleWorkflowCode, DefaultLogger, Runtime, Worker, type WorkflowBundle
 import type { Msg, RunEvent, RunRequest, ToolCall } from "@harness/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type * as activities from "../activities/index.js";
+import type { RunConfig } from "../activities/run.js";
 import type { agentWorkflow } from "./agent.js";
-import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal } from "./signals.js";
+import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal, type UserMessage } from "./signals.js";
 
 const workflowsPath = fileURLToPath(new URL("./index.ts", import.meta.url));
 const usage = { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -29,6 +30,8 @@ const final = (text = "done"): LLMReply => ({ type: "final", text, usage, model:
 
 type FakeOpts = {
   blocked?: string[];
+  /** Extra RunConfig fields, as startRun returns them for a run with an agent. */
+  config?: Partial<RunConfig>;
   /** Runs inside callLLM before it returns reply n (0-based); used to send signals mid-call. */
   onLLM?: (n: number) => Promise<void>;
 };
@@ -42,17 +45,30 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     finished: [] as Parameters<Acts["finishRun"]>[0][],
     approvals: [] as { requested?: number; resolved?: string }[],
     llmInputs: [] as Msg[][],
+    llmCalls: [] as Omit<Parameters<Acts["callLLM"]>[0], "messages">[],
+    started: [] as Parameters<Acts["startRun"]>[0][],
+    sandboxes: [] as Parameters<Acts["createSandbox"]>[0][],
   };
   let llmCalls = 0;
   const acts: Acts = {
-    startRun: async () => ({
-      approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
-      policy: { risks: { bash: "review", git_push: "irreversible" }, blocked: opts.blocked ?? [] },
-    }),
-    createSandbox: async () => ({ sandboxId: "sbx-1", description: "fake sandbox" }),
-    callLLM: async ({ messages }) => {
+    startRun: async (s) => {
+      log.started.push(s);
+      return {
+        approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
+        policy: { risks: { bash: "review", git_push: "irreversible" }, blocked: opts.blocked ?? [] },
+        maxSteps: 30,
+        tools: ["bash", "git_push"],
+        ...opts.config,
+      };
+    },
+    createSandbox: async (s) => {
+      log.sandboxes.push(s);
+      return { sandboxId: "sbx-1", description: "fake sandbox" };
+    },
+    callLLM: async ({ messages, ...rest }) => {
       const n = llmCalls++;
       log.llmInputs.push(structuredClone(messages));
+      log.llmCalls.push(rest);
       await opts.onLLM?.(n);
       const r = replies[Math.min(n, replies.length - 1)]!;
       if (r instanceof Error) throw r;
@@ -87,14 +103,16 @@ afterAll(async () => {
 });
 
 /** Starts the workflow, lets `drive` interact with it (signals), then awaits the result. */
-async function run(acts: Acts, id: string, drive?: (h: Handle) => Promise<void>) {
+async function run(
+  acts: Acts,
+  id: string,
+  drive?: (h: Handle) => Promise<void>,
+  start: (id: string) => Promise<Handle> = (workflowId) =>
+    env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [req] }),
+) {
   const worker = await Worker.create({ connection: env.nativeConnection, taskQueue: "test", workflowBundle, activities: acts });
   return worker.runUntil(async () => {
-    const handle = await env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", {
-      taskQueue: "test",
-      workflowId: id,
-      args: [req],
-    });
+    const handle = await start(id);
     await drive?.(handle);
     // Awaiting the result is what lets the time-skipping server fast-forward timers (e.g. approval timeout).
     return { result: await handle.result(), history: await handle.fetchHistory() };
@@ -250,7 +268,7 @@ describe("agentWorkflow", () => {
       let handle: Handle | undefined;
       const { acts, log } = fakes([final("first answer"), final("second answer")], {
         onLLM: async (n) => {
-          if (n === 0) await handle!.signal(messageSignal, "also add a README");
+          if (n === 0) await handle!.signal(messageSignal, { text: "also add a README" });
         },
       });
       const { result } = await run(acts, "wf-message", async (h) => void (handle = h));
@@ -263,11 +281,67 @@ describe("agentWorkflow", () => {
     }, 60_000);
   });
 
+  describe("run config and identity", () => {
+    it("applies the agent's tools, model, instructions, step limit and allowlist", async () => {
+      const { acts, log } = fakes([toolReply(1), toolReply(2), toolReply(3)], {
+        config: { tools: ["bash"], model: "m-1", instructions: "Be brief.", maxSteps: 2, allowOut: ["pypi.org"] },
+      });
+      const { result } = await run(acts, "wf-agent");
+
+      expect(result).toMatchObject({ status: "FAILED", error: expect.stringContaining("step limit (2)") });
+      expect(log.llmCalls).toHaveLength(2);
+      expect(log.llmCalls[0]).toMatchObject({ tools: ["bash"], model: "m-1", system: expect.stringContaining("Be brief.") });
+      expect(log.sandboxes[0]).toMatchObject({ allowOut: ["pypi.org"] });
+    }, 60_000);
+
+    it("records the Temporal run id and workflow id; events are keyed by workflow id", async () => {
+      const { acts, log } = fakes([final()]);
+      await run(acts, "wf-ids");
+      const started = log.started[0]!;
+      expect(started.workflowId).toBe("wf-ids");
+      expect(started.runId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(started.req.idempotencyKey).toBe("k");
+    }, 60_000);
+
+    it("signalWithStart: the copy of the task sent as a signal is dropped, other messages are kept", async () => {
+      let handle: Handle | undefined;
+      const { acts, log } = fakes([final("a"), final("b")], {
+        onLLM: async (n) => {
+          if (n === 0) await handle!.signal(messageSignal, { text: "follow-up", key: "k2" });
+        },
+      });
+      const { result } = await run(acts, "wf-sws", async (h) => void (handle = h), (workflowId) =>
+        env.client.workflow.signalWithStart<typeof agentWorkflow, [UserMessage]>("agentWorkflow", {
+          taskQueue: "test",
+          workflowId,
+          args: [req],
+          signal: messageSignal,
+          signalArgs: [{ text: req.task, key: req.idempotencyKey }],
+        }),
+      );
+      expect(result.finalText).toBe("b");
+      // First call: only the task. Second call: the follow-up, and no duplicate of the task.
+      expect(log.llmInputs[0]).toHaveLength(1);
+      const userTexts = log.llmInputs[1]!.filter((m) => m.role === "user").map((m) => (m as { content: string }).content);
+      expect(userTexts).toHaveLength(2);
+      expect(userTexts[1]).toContain("follow-up");
+    }, 60_000);
+
+    it("a scheduled (cron) run uses its workflow id as the idempotency key", async () => {
+      const { acts, log } = fakes([final()]);
+      const cronReq: RunRequest = { ...req, source: "cron", idempotencyKey: "schedule:s1" };
+      await run(acts, "sched-s1-2026-12-15T10:00:00Z", undefined, (workflowId) =>
+        env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [cronReq] }),
+      );
+      expect(log.started[0]!.req.idempotencyKey).toBe("sched-s1-2026-12-15T10:00:00Z");
+    }, 60_000);
+  });
+
   it("replays its own history deterministically (tools, approval, message)", async () => {
     let handle: Handle | undefined;
     const { acts } = fakes([toolReply(1), pushReply, final()], {
       onLLM: async (n) => {
-        if (n === 0) await handle!.signal(messageSignal, "hi");
+        if (n === 0) await handle!.signal(messageSignal, { text: "hi" });
       },
     });
     const { history } = await run(acts, "wf-replay", async (h) => {

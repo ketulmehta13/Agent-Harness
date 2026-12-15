@@ -2,8 +2,18 @@
 // define* only creates a typed name, so importing this outside a workflow is fine.
 import { defineQuery, defineSignal } from "@temporalio/workflow";
 
+export type UserMessage = {
+  text: string;
+  /**
+   * The idempotency key of the request that sent it. signalWithStart delivers the task twice on a
+   * fresh start (as the start argument and as this signal); the workflow drops the copy whose key
+   * equals its own request's key, so the model sees the task once.
+   */
+  key?: string;
+};
+
 /** Add a user message to the conversation; the model sees it before its next step. */
-export const messageSignal = defineSignal<[text: string]>("message");
+export const messageSignal = defineSignal<[msg: UserMessage]>("message");
 
 /** Answer the pending approval: true = run the tool, false = don't. Ignored when nothing is pending. */
 export const approvalSignal = defineSignal<[approved: boolean]>("approval");

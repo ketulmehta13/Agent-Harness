@@ -1,0 +1,130 @@
+import { randomUUID } from "node:crypto";
+import { Router } from "express";
+import { z } from "zod";
+import { runWorkflowId, type RunRequest } from "@harness/shared";
+import type { AppDeps } from "../lib/deps.js";
+import { conflict, notFound } from "../lib/http.js";
+import { userId } from "../lib/middleware.js";
+import { streamRun } from "./stream.js";
+
+// Keys and thread ids become part of Temporal workflow ids: keep them short and plain.
+const Key = z.string().trim().min(1).max(200).regex(/^[\w.:-]+$/, "letters, digits and . _ : - only");
+
+const StartRun = z.object({
+  task: z.string().trim().min(1).max(20_000),
+  agentId: z.string().min(1).optional(),
+  /** Same thread = same workflow: a message while it runs, a new run after it finished. */
+  threadId: Key.optional(),
+  /** Retrying with the same key never starts a second run. Default: a fresh UUID. */
+  idempotencyKey: Key.optional(),
+  context: z.unknown().optional(),
+});
+
+const ListRuns = z.object({
+  status: z.enum(["QUEUED", "RUNNING", "WAITING_APPROVAL", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
+  agentId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().min(1).optional(),
+});
+
+const Message = z.object({ text: z.string().trim().min(1).max(20_000) });
+const Decision = z.object({ approved: z.boolean() });
+
+export function runRoutes(deps: AppDeps): Router {
+  const { db, control } = deps;
+  const r = Router();
+
+  /** The run, if it belongs to this user. Someone else's run is "not found", not "forbidden". */
+  const owned = async (id: string, uid: string) => {
+    const run = await db.run.findFirst({ where: { id, userId: uid } });
+    if (!run) throw notFound("run");
+    return run;
+  };
+  /** Signals only make sense while that exact execution runs. */
+  const active = async (id: string, uid: string) => {
+    const run = await owned(id, uid);
+    if (!(await control.isActive(run.workflowId, run.id))) throw conflict(`run is not active (status ${run.status})`);
+    return run;
+  };
+
+  r.post("/", async (req, res) => {
+    const body = StartRun.parse(req.body);
+    const uid = userId(res);
+    if (body.agentId && !(await db.agent.findFirst({ where: { id: body.agentId, userId: uid } }))) throw notFound("agent");
+
+    // Scoped by user, so two users' keys or thread ids can never address the same workflow.
+    const key = `${uid}:${body.idempotencyKey ?? randomUUID()}`;
+    const existing = await db.run.findUnique({ where: { idempotencyKey: key } });
+    if (existing) {
+      res.json({ runId: existing.id, workflowId: existing.workflowId, duplicate: true });
+      return;
+    }
+    const workflowId = body.threadId ? `thread-${uid}:${body.threadId}` : runWorkflowId(key);
+    const runReq: RunRequest = {
+      source: body.threadId ? "chat" : "api",
+      userId: uid,
+      task: body.task,
+      idempotencyKey: key,
+      ...(body.threadId ? { threadId: body.threadId } : {}),
+      ...(body.agentId ? { agentId: body.agentId } : {}),
+      ...(body.context !== undefined ? { context: body.context } : {}),
+    };
+    const { runId } = await control.start(runReq, { workflowId, thread: body.threadId !== undefined });
+    // 202: accepted; the run proceeds in the worker. Follow it on /runs/:id/stream.
+    res.status(202).json({ runId, workflowId });
+  });
+
+  r.get("/", async (req, res) => {
+    const q = ListRuns.parse(req.query);
+    const rows = await db.run.findMany({
+      where: { userId: userId(res), ...(q.status ? { status: q.status } : {}), ...(q.agentId ? { agentId: q.agentId } : {}) },
+      // id breaks createdAt ties, so the cursor order is total and pages never skip or repeat a row.
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: q.limit + 1,
+      ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+    });
+    const items = rows.slice(0, q.limit);
+    res.json({ items, nextCursor: rows.length > q.limit ? items.at(-1)!.id : null });
+  });
+
+  r.get("/:id", async (req, res) => {
+    const run = await db.run.findFirst({
+      where: { id: req.params.id!, userId: userId(res) },
+      include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } } },
+    });
+    if (!run) throw notFound("run");
+    res.json(run);
+  });
+
+  r.get("/:id/stream", streamRun(deps));
+
+  r.post("/:id/messages", async (req, res) => {
+    const { text } = Message.parse(req.body);
+    const run = await active(req.params.id!, userId(res));
+    await control.message(run.workflowId, run.id, text);
+    res.status(202).json({ ok: true });
+  });
+
+  r.post("/:id/approvals/:approvalId", async (req, res) => {
+    const { approved } = Decision.parse(req.body);
+    const run = await owned(req.params.id!, userId(res));
+    const approval = await db.approval.findFirst({ where: { id: req.params.approvalId!, runId: run.id } });
+    if (!approval) throw notFound("approval");
+    if (approval.status !== "PENDING") throw conflict(`approval already ${approval.status.toLowerCase()}`);
+    if (!(await control.isActive(run.workflowId, run.id))) throw conflict("run is not active");
+    // The approval signal carries only yes/no and applies to whatever is pending, so make sure
+    // that's this approval: a stale click must not approve a different call.
+    const pending = await control.pendingApproval(run.workflowId, run.id);
+    if (pending?.approvalId !== approval.id) throw conflict("the run is not waiting on this approval");
+    await control.answerApproval(run.workflowId, run.id, approved);
+    res.status(202).json({ ok: true });
+  });
+
+  r.post("/:id/cancel", async (req, res) => {
+    const run = await active(req.params.id!, userId(res));
+    await control.stop(run.workflowId, run.id);
+    res.status(202).json({ ok: true });
+  });
+
+  return r;
+}

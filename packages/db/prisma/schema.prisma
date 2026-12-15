@@ -37,9 +37,45 @@ enum StepKind {
   tool
 }
 
+/// A dashboard/API user. Passwords are stored as scrypt hashes, never in plain text.
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  agents       Agent[]
+}
+
+/// A saved agent configuration. A run started with an agentId uses these instead of the defaults.
+model Agent {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  /// Extra instructions appended to the harness system prompt (owner-written, so trusted).
+  systemPrompt String   @default("")
+  /// Model override for the configured provider; null = provider default.
+  model        String?
+  /// Tool names this agent may use. Empty = all tools.
+  tools        String[]
+  maxSteps     Int      @default(30)
+  /// Hosts the sandbox may reach (E2B). Empty = no outbound network.
+  allowOut     String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  runs         Run[]
+
+  @@index([userId])
+}
+
 model Run {
+  /// Temporal's run id for this execution (unique even when a thread reuses its workflowId).
   id             String    @id @default(cuid())
+  /// Temporal workflow id. Several runs share one when they belong to the same thread.
+  workflowId     String
   userId         String
+  agentId        String?
+  agent          Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
   source         RunSource
   task           String
   status         RunStatus @default(QUEUED)
@@ -60,6 +96,7 @@ model Run {
 
   @@index([userId, createdAt])
   @@index([status])
+  @@index([workflowId])
 }
 
 model Step {

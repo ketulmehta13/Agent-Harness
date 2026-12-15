@@ -5,7 +5,14 @@ import type { Msg } from "@harness/shared";
 import { defaultTools, toToolSchema } from "../tools/registry.js";
 import { llmSetup, withHeartbeat } from "./context.js";
 
-export type CallLLMInput = { system: string; messages: Msg[] };
+export type CallLLMInput = {
+  system: string;
+  messages: Msg[];
+  /** Tool names to offer (the run's agent may allow only some). */
+  tools: string[];
+  /** Model override; absent = provider default from env. */
+  model?: string;
+};
 export type CallLLMResult = ChatResponse & { costUsd: number };
 
 /**
@@ -20,8 +27,9 @@ export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
       llm.provider.chat({
         system: input.system,
         messages: input.messages,
-        tools: defaultTools.map(toToolSchema),
-        model: llm.model,
+        // Filtered in registry order, so the tool list (the head of the prompt cache) stays stable.
+        tools: defaultTools.filter((t) => input.tools.includes(t.name)).map(toToolSchema),
+        model: input.model ?? llm.model,
         ...(llm.effort ? { effort: llm.effort } : {}),
       }),
     );

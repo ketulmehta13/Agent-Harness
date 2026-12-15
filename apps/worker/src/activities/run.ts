@@ -1,3 +1,4 @@
+import { ApplicationFailure } from "@temporalio/activity";
 import { Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import type { RunRequest } from "@harness/shared";
@@ -5,43 +6,86 @@ import type { ToolPolicy } from "../core/authorize.js";
 import { defaultTools } from "../tools/registry.js";
 import { forgetSandbox, sandboxFor } from "./context.js";
 
-/** Settings the workflow needs but can't read itself (no env access in workflow code). */
-export type RunConfig = { approvalTimeoutMs: number; policy: ToolPolicy };
+/**
+ * Settings the workflow needs but can't read itself (no env or DB access in workflow code).
+ * Returned by an activity, so the values are recorded in history and a replay sees the same ones.
+ */
+export type RunConfig = {
+  approvalTimeoutMs: number;
+  policy: ToolPolicy;
+  maxSteps: number;
+  /** Tool names offered to the model. */
+  tools: string[];
+  /** Model override; absent = the provider's default. */
+  model?: string;
+  /** The agent's own instructions, appended to the harness system prompt. */
+  instructions?: string;
+  /** Sandbox egress allowlist; absent = SANDBOX_ALLOW_OUT. */
+  allowOut?: string[];
+};
+
+/** The agent fields startRun applies (a subset of the Agent row, so tests can pass plain objects). */
+export type AgentSettings = {
+  systemPrompt: string;
+  model: string | null;
+  tools: string[];
+  maxSteps: number;
+  allowOut: string[];
+};
 
 const DEFAULT_APPROVAL_TIMEOUT_MINUTES = 15;
+const DEFAULT_MAX_STEPS = 30;
+
+export type StartRunInput = { runId: string; workflowId: string; req: RunRequest };
 
 /**
  * Creates (or, on retry/duplicate, finds) the Run row. Keyed on idempotencyKey, so it's safe to run twice.
- * Returns the run's config. Its result is recorded in workflow history, so a replay sees the same values
- * even if .env changed since: that keeps the workflow deterministic.
+ * Returns the run's config: env settings plus the run's agent, if it has one.
  */
-export async function startRun(input: { runId: string; req: RunRequest }): Promise<RunConfig> {
-  const { runId, req } = input;
+export async function startRun(input: StartRunInput): Promise<RunConfig> {
+  const { runId, workflowId, req } = input;
+  let agent: AgentSettings | null = null;
+  if (req.agentId) {
+    // Scoped to the run's user: a request can't borrow someone else's agent.
+    agent = await prisma.agent.findFirst({ where: { id: req.agentId, userId: req.userId } });
+    if (!agent) throw ApplicationFailure.nonRetryable(`agent ${req.agentId} not found`, "AgentNotFound");
+  }
   await prisma.run.upsert({
     where: { idempotencyKey: req.idempotencyKey },
     create: {
       id: runId,
+      workflowId,
       userId: req.userId,
       source: req.source,
       task: req.task,
       idempotencyKey: req.idempotencyKey,
       status: "RUNNING",
       ...(req.threadId ? { threadId: req.threadId } : {}),
+      ...(req.agentId ? { agentId: req.agentId } : {}),
     },
     update: { status: "RUNNING" },
   });
-  return runConfigFromEnv();
+  return runConfig(agent);
 }
 
-export function runConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RunConfig {
+export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = process.env): RunConfig {
   const minutes = Number(env.APPROVAL_TIMEOUT_MINUTES || DEFAULT_APPROVAL_TIMEOUT_MINUTES);
   if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("APPROVAL_TIMEOUT_MINUTES must be a positive number");
+  const all = defaultTools.map((t) => t.name);
+  const tools = agent?.tools.length ? all.filter((n) => agent.tools.includes(n)) : all;
+  const envBlocked = (env.BLOCKED_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     approvalTimeoutMs: Math.round(minutes * 60_000),
     policy: {
       risks: Object.fromEntries(defaultTools.map((t) => [t.name, t.risk])),
-      blocked: (env.BLOCKED_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      // Tools the agent doesn't have are blocked too: the model isn't offered them, but it could still name one.
+      blocked: [...new Set([...envBlocked, ...all.filter((n) => !tools.includes(n))])],
     },
+    maxSteps: agent?.maxSteps ?? DEFAULT_MAX_STEPS,
+    tools,
+    ...(agent?.model ? { model: agent.model } : {}),
+    ...(agent?.systemPrompt.trim() ? { instructions: agent.systemPrompt.trim() } : {}),
+    ...(agent ? { allowOut: agent.allowOut } : {}),
   };
 }
 

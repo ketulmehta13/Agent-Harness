@@ -8,6 +8,8 @@ import { llmSetup, redisClient, sandboxFor, withHeartbeat } from "./context.js";
 
 export type RunToolInput = {
   runId: string;
+  /** Redis channel key for live stdout (see publishEvent). */
+  workflowId: string;
   sandboxId: string;
   /** Model step this call belongs to (for events and the overflow-file name). */
   step: number;
@@ -33,7 +35,7 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
 
   const sandbox = await sandboxFor(input.sandboxId);
   const redis = redisClient();
-  const publish = (e: RunEvent) => void redis.publish(runChannel(runId), JSON.stringify(e)).catch(() => {});
+  const publish = (e: RunEvent) => void redis.publish(runChannel(input.workflowId), JSON.stringify(e)).catch(() => {});
 
   const outcome = await withHeartbeat(() =>
     executeToolCall(
