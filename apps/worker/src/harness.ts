@@ -5,3 +5,4 @@ export * from "./tools/registry.js";
 export * from "./tools/types.js";
 export { truncateForModel, MAX_TOOL_OUTPUT_CHARS } from "./lib/truncate.js";
 export { wrapUntrusted } from "./lib/untrusted.js";
+export type { agentWorkflow, RunResult } from "./workflows/agent.js";

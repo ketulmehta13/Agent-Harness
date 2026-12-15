@@ -41,7 +41,11 @@ docker compose up -d --wait   # Postgres (port 55432) + Redis
 pnpm install
 pnpm db:migrate
 pnpm typecheck
-pnpm dev
+
+# durable runs (Phase 3): three terminals
+temporal server start-dev     # UI at http://localhost:8233
+pnpm worker
+pnpm start-run
 ```
 
 ## Progress
@@ -49,7 +53,7 @@ pnpm dev
 - [x] Phase 0: monorepo setup
 - [x] Phase 1: bare agent loop (`pnpm demo:loop`)
 - [x] Phase 2: E2B sandbox (`pnpm demo:e2b`)
-- [ ] Phase 3: durable loop with Temporal
+- [x] Phase 3: durable loop with Temporal (`pnpm worker` + `pnpm start-run`)
 - [ ] Phase 4: human in the loop
 - [ ] Phase 5: triggers and API
 - [ ] Phase 6: context engineering

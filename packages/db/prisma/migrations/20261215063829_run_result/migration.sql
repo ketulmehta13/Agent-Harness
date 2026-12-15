@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "Run" ADD COLUMN     "costUsd" DOUBLE PRECISION NOT NULL DEFAULT 0,
+ADD COLUMN     "finalText" TEXT,
+ADD COLUMN     "usage" JSONB;

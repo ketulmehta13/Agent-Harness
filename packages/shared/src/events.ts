@@ -15,3 +15,12 @@ export type RunEvent =
   | { type: "approval_needed"; approvalId: string; action: string }
   | { type: "message"; text: string }
   | { type: "usage"; tokensIn: number; tokensOut: number; costUsd: number };
+
+/** Redis pub/sub channel carrying one run's RunEvents (JSON). */
+export const runChannel = (runId: string) => `run:${runId}`;
+
+/** Temporal task queue shared by the worker and anything that starts runs. */
+export const TASK_QUEUE = "agent-harness";
+
+/** Workflow id for a run: derived from the idempotency key, so a duplicate trigger maps to the same run. */
+export const runWorkflowId = (idempotencyKey: string) => `run-${idempotencyKey}`;

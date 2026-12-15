@@ -6,7 +6,8 @@
   "scripts": {
     "demo:loop": "tsx --env-file-if-exists=../.env demo-loop.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "demo:e2b": "tsx --env-file-if-exists=../.env demo-e2b.ts"
+    "demo:e2b": "tsx --env-file-if-exists=../.env demo-e2b.ts",
+    "start-run": "tsx --env-file-if-exists=../.env start-run.ts"
   },
   "devDependencies": {
     "typescript": "~6.0.3"
@@ -14,6 +15,9 @@
   "dependencies": {
     "@harness/llm": "workspace:*",
     "@harness/sandbox": "workspace:*",
-    "@harness/worker": "workspace:*"
+    "@harness/shared": "workspace:*",
+    "@harness/worker": "workspace:*",
+    "@temporalio/client": "^1.28.0",
+    "ioredis": "^6.2.0"
   }
 }

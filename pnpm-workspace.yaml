@@ -6,8 +6,10 @@ packages:
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true
+  "@swc/core": true
   esbuild: true
   prisma: true
+  protobufjs: true
 minimumReleaseAgeExclude:
   - "@typescript-eslint/eslint-plugin@8.76.0"
   - "@typescript-eslint/parser@8.76.0"
@@ -23,3 +25,9 @@ minimumReleaseAgeExclude:
   - "@anthropic-ai/sdk@1.21.0"
   - "@e2b/dockerfile-utils@0.1.3"
   - e2b@2.68.0
+  - ioredis@6.2.0
+overrides:
+  # swc >=1.16.12 ships its Windows addon as a compressed "carrier" that refuses to load when
+  # %LOCALAPPDATA% grants rights to an AppContainer SID (true on this machine). 1.16.2 ships the
+  # plain .node file. Used only by Temporal's workflow bundler. Revisit when swc relaxes the check.
+  "@swc/core": "1.16.2"

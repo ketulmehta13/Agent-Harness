@@ -14,7 +14,7 @@ TypeScript strict, Node 22+, pnpm workspaces + Turborepo, Temporal TS SDK, E2B (
 Approved extras: tsx, eslint + typescript-eslint, @types/node. Env via Node's built-in `--env-file` / `process.loadEnvFile` (no dotenv).
 Frontend (Phase 9+): Next.js App Router, Tailwind v4, shadcn/ui, React Bits, MotionSites MCP, motion, lucide-react, TanStack Query, SSE, xterm.js, next-themes. Archly theme spec lives in the original brief.
 
-Version notes: TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 not yet). TS 6 defaults `types` to [], so `types: ["node"]` is set in tsconfig.base.json.
+Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Windows builds refuse to load on this machine; used by Temporal's workflow bundler). TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 not yet). TS 6 defaults `types` to [], so `types: ["node"]` is set in tsconfig.base.json.
 
 ## Layout
 - `apps/worker` Temporal worker (workflows/, activities/, tools/) · `apps/api` Express control plane · `apps/web` Next.js
@@ -39,9 +39,10 @@ Version notes: TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 
 - `pnpm db:migrate` (prisma migrate dev) · `pnpm db:generate`
 - `pnpm demo:e2b [repo-url]` (Phase 2 demo: clone + test a repo in E2B; needs E2B_API_KEY + an LLM key)
 - `SANDBOX=local|e2b` in .env picks the sandbox for `pnpm demo:loop`
+- `pnpm worker` (Temporal worker; needs `temporal server start-dev`) · `pnpm start-run [--task ...] [--key ...]` (start a durable run, stream events from Redis)
 - `pnpm demo:loop` (Phase 1 demo: needs Docker + GROQ_API_KEY, or LLM_PROVIDER=claude + ANTHROPIC_API_KEY)
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md, phase-1.md, phase-2.md done).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-3.md done; crash-test.md there too).
 Git: no Claude co-author/attribution lines in commits or PRs.

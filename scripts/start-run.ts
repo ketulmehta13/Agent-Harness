@@ -1,0 +1,82 @@
+// Phase 3: start one durable run on the Temporal worker and stream its events from Redis.
+// Run from the repo root (worker must be running: pnpm worker):
+//   pnpm start-run                      default multi-step task (good for the crash test)
+//   pnpm start-run --task "..."         your own task
+//   pnpm start-run --key <key>          idempotency key; reusing one attaches to that run instead of starting a new one
+import { randomUUID } from "node:crypto";
+import { parseArgs } from "node:util";
+import { parseRunRequest, runChannel, runWorkflowId, TASK_QUEUE, type RunEvent } from "@harness/shared";
+import { consoleLogger, type agentWorkflow } from "@harness/worker";
+import { Client, Connection, WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
+import { Redis } from "ioredis";
+
+// One tool call per reply + a sleep per step gives you time to kill the worker mid-run. Each step
+// appends a line to progress.log, so a re-executed step would show up as a duplicate line.
+const DEFAULT_TASK = `Do the following 6 steps in order. Make exactly ONE bash tool call per reply and wait for its result before the next step.
+1. Run: echo "step 1 $(date +%T)" >> /tmp/progress.log && sleep 8
+2. Run: echo "step 2 $(date +%T)" >> /tmp/progress.log && sleep 8
+3. Run: echo "step 3 $(date +%T)" >> /tmp/progress.log && sleep 8
+4. Run: echo "step 4 $(date +%T)" >> /tmp/progress.log && sleep 8
+5. Run: echo "step 5 $(date +%T)" >> /tmp/progress.log && sleep 8
+6. Run: cat /tmp/progress.log
+Then reply with the exact contents of /tmp/progress.log as your final answer.`;
+
+const { values: args } = parseArgs({
+  options: { task: { type: "string" }, key: { type: "string" } },
+});
+
+async function main(): Promise<number> {
+  const req = parseRunRequest({
+    source: "api",
+    userId: "local-dev",
+    task: args.task ?? DEFAULT_TASK,
+    idempotencyKey: args.key ?? randomUUID().slice(0, 8),
+  });
+  const workflowId = runWorkflowId(req.idempotencyKey);
+
+  // Subscribe before starting so no event is missed. Redis pub/sub is live-only (no history);
+  // the durable record is the Run/Step rows in Postgres and the workflow history in Temporal.
+  const sub = new Redis(process.env.REDIS_URL || "redis://localhost:6379");
+  const log = consoleLogger();
+  await sub.subscribe(runChannel(workflowId));
+  sub.on("message", (_channel, raw) => log(JSON.parse(raw) as RunEvent));
+
+  const connection = await Connection.connect({ address: process.env.TEMPORAL_ADDRESS || "localhost:7233" });
+  const client = new Client({ connection });
+  try {
+    let handle;
+    try {
+      handle = await client.workflow.start<typeof agentWorkflow>("agentWorkflow", {
+        taskQueue: TASK_QUEUE,
+        workflowId, // same key -> same id -> Temporal rejects a duplicate start (trigger idempotency)
+        args: [req],
+      });
+      console.log(`started ${workflowId}`);
+    } catch (err) {
+      if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
+      handle = client.workflow.getHandle<typeof agentWorkflow>(workflowId);
+      console.log(`${workflowId} already exists; attaching to it`);
+    }
+    console.log(`UI: http://localhost:8233/namespaces/default/workflows/${workflowId}\n`);
+
+    const result = await handle.result();
+    const u = result.usage;
+    console.log(
+      `\n${result.status} in ${result.steps} steps · in=${u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens} out=${u.outputTokens} · $${result.costUsd.toFixed(4)}`,
+    );
+    if (result.finalText) console.log(`\nfinal answer:\n${result.finalText}`);
+    if (result.error) console.log(`\nerror: ${result.error}`);
+    return result.status === "COMPLETED" ? 0 : 1;
+  } finally {
+    sub.disconnect();
+    await connection.close();
+  }
+}
+
+main().then(
+  (code) => process.exit(code),
+  (err: unknown) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  },
+);

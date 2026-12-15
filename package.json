@@ -15,7 +15,9 @@
     "db:generate": "pnpm --filter @harness/db generate",
     "db:migrate": "pnpm --filter @harness/db migrate",
     "demo:loop": "pnpm --filter @harness/scripts demo:loop",
-    "demo:e2b": "pnpm --filter @harness/scripts demo:e2b"
+    "demo:e2b": "pnpm --filter @harness/scripts demo:e2b",
+    "worker": "pnpm --filter @harness/worker start",
+    "start-run": "pnpm --filter @harness/scripts start-run"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

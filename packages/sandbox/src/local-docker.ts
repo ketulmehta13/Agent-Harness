@@ -3,6 +3,11 @@ import { docker, dockerOrThrow } from "./docker-cli.js";
 import type { AgentSandbox, ExecOptions, ExecResult } from "./sandbox.js";
 
 export type LocalDockerOptions = {
+  /**
+   * Container name. Deterministic names (e.g. harness-<runId>) make create() idempotent:
+   * a retried createSandbox activity reuses the container instead of starting a second one.
+   */
+  name?: string;
   image?: string;
   /** Default false: `--network none`. The allowlist proxy arrives with E2B (Phase 2). */
   network?: boolean;
@@ -24,7 +29,8 @@ export class LocalDockerSandbox implements AgentSandbox {
   private constructor(readonly id: string) {}
 
   static async create(opts: LocalDockerOptions = {}): Promise<LocalDockerSandbox> {
-    const name = `harness-${randomUUID().slice(0, 12)}`;
+    const name = opts.name ?? `harness-${randomUUID().slice(0, 12)}`;
+    if (opts.name && (await isRunning(name))) return new LocalDockerSandbox(name);
     const envArgs = Object.entries(opts.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
     await dockerOrThrow([
       "run", "-d", "--rm",
@@ -43,6 +49,12 @@ export class LocalDockerSandbox implements AgentSandbox {
       "sleep", "infinity",
     ]);
     return new LocalDockerSandbox(name);
+  }
+
+  /** Reattach by id (container name), e.g. after a worker restart. Fails if the container is gone. */
+  static async connect(id: string): Promise<LocalDockerSandbox> {
+    if (!(await isRunning(id))) throw new Error(`Sandbox container ${id} is not running`);
+    return new LocalDockerSandbox(id);
   }
 
   describe(): string {
@@ -89,6 +101,11 @@ export class LocalDockerSandbox implements AgentSandbox {
     // Idempotent: removing an already-gone container is not an error for us.
     await docker(["rm", "-f", this.id]);
   }
+}
+
+async function isRunning(name: string): Promise<boolean> {
+  const r = await docker(["inspect", "-f", "{{.State.Running}}", name]);
+  return r.exitCode === 0 && r.stdout.trim() === "true";
 }
 
 /** True when the docker CLI can reach a daemon. Used to skip integration tests. */
