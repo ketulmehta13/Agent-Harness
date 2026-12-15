@@ -40,5 +40,16 @@ pnpm dev                             # worker + api placeholders print and keep 
 ```
 Check tables: `docker compose exec postgres psql -U harness -d harness -c '\dt'` → `Run`, `Step`, `_prisma_migrations`.
 
+**Windows PowerShell 5.1** has no `&&` and no `cp`. Equivalent:
+```powershell
+docker compose up -d --wait
+pnpm install
+Copy-Item .env.example .env          # first time only
+pnpm db:migrate
+pnpm typecheck; if ($?) { pnpm lint }; if ($?) { pnpm test }
+docker compose exec postgres psql -U harness -d harness -c '\dt'
+pnpm dev                             # long-running: stop with Ctrl+C
+```
+
 ## Folder READMEs
 [apps/web](../apps/web/README.md) · [evals](../evals/README.md) · [scripts](../scripts/README.md)
