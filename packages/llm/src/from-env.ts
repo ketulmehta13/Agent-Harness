@@ -1,0 +1,29 @@
+import { ClaudeProvider } from "./claude.js";
+import { OpenAICompatProvider } from "./openai-compat.js";
+import type { Effort, LLMProvider } from "./provider.js";
+
+export type ProviderSetup = { provider: LLMProvider; model: string; effort?: Effort; label: string };
+
+const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
+const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
+
+/**
+ * Picks the LLM from env. LLM_PROVIDER = "groq" | "claude" (default: groq if GROQ_API_KEY is set,
+ * else claude). LLM_MODEL overrides the model. Keys stay in this process; they never reach the model.
+ */
+export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderSetup {
+  const kind = env.LLM_PROVIDER ?? (env.GROQ_API_KEY ? "groq" : "claude");
+
+  if (kind === "groq") {
+    const apiKey = env.GROQ_API_KEY;
+    if (!apiKey) throw new Error("LLM_PROVIDER=groq but GROQ_API_KEY is empty. Add it to .env.");
+    const model = env.LLM_MODEL || GROQ_DEFAULT_MODEL;
+    return { provider: new OpenAICompatProvider({ baseUrl: GROQ_BASE_URL, apiKey }), model, label: `groq · ${model}` };
+  }
+  if (kind === "claude") {
+    const model = env.LLM_MODEL || CLAUDE_DEFAULT_MODEL;
+    return { provider: new ClaudeProvider(), model, effort: "high", label: `claude · ${model}` };
+  }
+  throw new Error(`Unknown LLM_PROVIDER "${kind}". Use "groq" or "claude".`);
+}

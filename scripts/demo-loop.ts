@@ -1,9 +1,9 @@
-// Phase 1 demo: the bare agent loop against real Claude + a local Docker sandbox.
+// Phase 1 demo: the bare agent loop against a real LLM (Groq or Claude, from .env) + a local Docker sandbox.
 // Run from the repo root: pnpm demo:loop
 import { randomUUID } from "node:crypto";
-import { ClaudeProvider } from "@harness/llm";
+import { providerFromEnv } from "@harness/llm";
 import { dockerAvailable, LocalDockerSandbox } from "@harness/sandbox";
-import { consoleLogger, DEFAULT_MODEL, runAgentLoop } from "@harness/worker";
+import { consoleLogger, runAgentLoop } from "@harness/worker";
 
 const TASK = "Write a Python script that prints the first 20 prime numbers, run it, and tell me the output.";
 
@@ -13,8 +13,10 @@ async function main(): Promise<number> {
     return 1;
   }
 
+  // Provider comes from .env: LLM_PROVIDER=groq (free) or claude. See .env.example.
+  const llm = providerFromEnv();
   const runId = `demo-${randomUUID().slice(0, 8)}`;
-  console.log(`run ${runId} · model ${DEFAULT_MODEL}\ntask: ${TASK}\n`);
+  console.log(`run ${runId} · ${llm.label}\ntask: ${TASK}\n`);
 
   const sandbox = await LocalDockerSandbox.create();
   console.log(`sandbox container: ${sandbox.id}\n`);
@@ -26,9 +28,10 @@ async function main(): Promise<number> {
     const result = await runAgentLoop({
       runId,
       task: TASK,
-      llm: new ClaudeProvider(),
+      llm: llm.provider,
+      model: llm.model,
+      ...(llm.effort ? { effort: llm.effort } : {}),
       sandbox,
-      effort: "high",
       onEvent: consoleLogger(),
     });
 
