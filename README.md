@@ -1,0 +1,60 @@
+# Agent-Harness
+
+A durable, always-on AI agent harness with a web dashboard, built from scratch to learn AI infrastructure.
+
+**Agent = model + harness.** The model reasons; the harness does everything else: context building, tool execution in an isolated sandbox, durability, limits, approvals and streaming.
+
+## Architecture
+
+```
+Triggers (chat / cron / webhook / API / dashboard)
+   → Router: normalize to RunRequest, dedupe via workflowId
+   → Temporal workflow `agentWorkflow` (durable agent loop)
+        buildContext → callLLM → authorize → runTool → check result → loop
+   → Activities: LLMProvider · AgentSandbox (microVM) · Postgres · Redis
+   → apps/web (Next.js) talks only to apps/api (REST + SSE)
+```
+
+## Stack
+
+TypeScript (strict) · pnpm + Turborepo · Temporal · E2B / Docker sandboxes · Anthropic SDK · zod · PostgreSQL + Prisma · Redis · Express · Vitest · Next.js + Tailwind v4 + shadcn/ui
+
+## Repo layout
+
+| Path | What |
+|---|---|
+| `apps/worker` | Temporal worker: workflows, activities, tools |
+| `apps/api` | Express control plane: runs, signals, SSE, webhooks, schedules |
+| `apps/web` | Next.js dashboard + landing page |
+| `packages/shared` | Shared types and zod schemas |
+| `packages/sandbox` | `AgentSandbox` interface + implementations |
+| `packages/llm` | `LLMProvider` interface + Claude provider |
+| `packages/db` | Prisma schema + client |
+| `docs/` | One write-up per build phase |
+
+## Getting started
+
+Requires Node 22+, pnpm, Docker, and the [Temporal CLI](https://docs.temporal.io/cli).
+
+```bash
+cp .env.example .env          # then fill in your keys
+docker compose up -d --wait   # Postgres (port 55432) + Redis
+pnpm install
+pnpm db:migrate
+pnpm typecheck
+pnpm dev
+```
+
+## Progress
+
+- [x] Phase 0: monorepo setup ([docs/phase-0.md](docs/phase-0.md))
+- [ ] Phase 1: bare agent loop
+- [ ] Phase 2: E2B sandbox
+- [ ] Phase 3: durable loop with Temporal
+- [ ] Phase 4: human in the loop
+- [ ] Phase 5: triggers and API
+- [ ] Phase 6: context engineering
+- [ ] Phase 7: memory and helpers
+- [ ] Phase 8: always-on and evals
+- [ ] Phase 9: dashboard
+- [ ] Phase 10: landing page
