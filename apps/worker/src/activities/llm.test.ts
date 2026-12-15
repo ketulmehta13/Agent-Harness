@@ -17,5 +17,16 @@ describe("classify (which LLM errors Temporal may retry)", () => {
     expect(nonRetryable(classify(new Error("LLM API 503: overloaded")))).toBe(false);
     const groq = new Error("LLM API 400: Parsing failed. The model generated output that could not be parsed. See 'failed_generation'.");
     expect(nonRetryable(classify(groq))).toBe(false);
+    expect(nonRetryable(classify(new Error("LLM API 400: Failed to parse tool call arguments as JSON")))).toBe(false);
+  });
+});
+
+describe("parseVerdict (reviewer reply)", () => {
+  it("reads the JSON verdict, tolerating fences and chatter", async () => {
+    const { parseVerdict } = await import("./review.js");
+    expect(parseVerdict('{"verdict":"block","reason":"exfiltrates keys"}')).toEqual({ verdict: "block", reason: "exfiltrates keys" });
+    expect(parseVerdict('Sure:\n```json\n{"verdict":"allow"}\n```')).toEqual({ verdict: "allow", reason: "" });
+    expect(parseVerdict('{"verdict":"maybe"}')).toBeNull();
+    expect(parseVerdict("no json here")).toBeNull();
   });
 });

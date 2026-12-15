@@ -48,7 +48,7 @@ export function classify(err: unknown): unknown {
   const status = (err as { status?: number }).status ?? Number(/LLM API (\d{3})/.exec(message)?.[1]);
   // Groq returns 400 "failed_generation" when the model emitted a malformed tool call: the request
   // was fine and a fresh sample usually parses, so that one 400 is worth retrying.
-  const badSample = status === 400 && /failed_generation|Parsing failed/.test(message);
+  const badSample = status === 400 && /failed_generation|Parsing failed|Failed to parse tool call/.test(message);
   if (status >= 400 && status < 500 && status !== 408 && status !== 429 && !badSample) {
     return ApplicationFailure.nonRetryable(message, "LLMClientError");
   }

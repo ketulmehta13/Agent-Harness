@@ -79,6 +79,6 @@ To receive real GitHub webhooks locally, relay them with smee: `npx smee-client 
 - [x] Phase 5: triggers and API (`pnpm api`)
 - [x] Phase 6: context engineering (`pnpm start-run --task long`: compaction + continueAsNew)
 - [x] Phase 7: memory and helpers (`pnpm start-run --task memory1|memory2|helper`)
-- [ ] Phase 8: always-on and evals
+- [x] Phase 8: always-on and evals (`pnpm evals`; reviewer model, `send_to_user`, idle sandbox pause)
 - [ ] Phase 9: dashboard
 - [ ] Phase 10: landing page

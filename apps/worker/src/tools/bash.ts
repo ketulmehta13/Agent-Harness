@@ -3,6 +3,8 @@ import { wrapUntrusted } from "../lib/untrusted.js";
 import type { Tool } from "./types.js";
 
 const BASH_TIMEOUT_MS = 120_000;
+/** Stdout longer than this is also saved raw to a file (well under every provider's output cap). */
+const RAW_STDOUT_OVER = 2_000;
 
 // All fields required + strictObject: Claude's `strict: true` tools need that schema shape.
 const schema = z.strictObject({
@@ -24,7 +26,20 @@ export const bashTool: Tool<z.infer<typeof schema>> = {
       ...(ctx.onStdout ? { onStdout: ctx.onStdout } : {}),
     });
     const timedOut = r.exitCode === 124 ? " (timed out)" : "";
-    const body = `exit code: ${r.exitCode}${timedOut}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
+    // Long stdout: also save it raw, so line N of the file is line N the command printed. The
+    // overflow file truncateForModel writes holds the whole formatted result (header lines included),
+    // which shifts line numbers (an eval caught exactly that).
+    let saved = "";
+    if (r.stdout.length > RAW_STDOUT_OVER) {
+      const path = `/tmp/harness/${ctx.runId}-${ctx.index}.stdout.txt`.replace(/[^\w./-]/g, "_");
+      try {
+        await sbx.writeFile(path, r.stdout);
+        saved = `stdout (${r.stdout.length} chars, exactly as printed) saved to ${path}\n`;
+      } catch {
+        /* the formatted overflow file below still has it */
+      }
+    }
+    const body = `exit code: ${r.exitCode}${timedOut}\n${saved}stdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
     // Command output can echo anything (files, downloaded text), so it is data, not instructions.
     return wrapUntrusted("bash", body);
   },

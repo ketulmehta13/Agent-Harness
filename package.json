@@ -20,7 +20,8 @@
     "worker": "pnpm --filter @harness/worker start",
     "api": "pnpm --filter @harness/api start",
     "start-run": "pnpm --filter @harness/scripts start-run",
-    "approve-run": "pnpm --filter @harness/scripts approve-run"
+    "approve-run": "pnpm --filter @harness/scripts approve-run",
+    "evals": "pnpm --filter @harness/evals evals"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

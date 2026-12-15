@@ -24,6 +24,17 @@ describe("authorize", () => {
     expect(authorize(call("bash", { command: "git status; echo push" }), policy)).toBe("allow");
   });
 
+  it("sends review-risk tools to the reviewer when review is on; never safe or blocked ones", () => {
+    const on = { ...policy, review: true };
+    expect(authorize(call("bash", { command: "ls" }), on)).toBe("review");
+    expect(authorize(call("write_file"), on)).toBe("review");
+    expect(authorize(call("read_file"), on)).toBe("allow");
+    expect(authorize(call("git_push"), on)).toBe("ask");
+    expect(authorize(call("bash", { command: "git push" }), on)).toBe("ask");
+    expect(authorize(call("bash"), { ...on, blocked: ["bash"] })).toBe("block");
+    expect(notRunResult("bash", "reviewer", "deletes the repo")).toMatch(/safety reviewer blocked it \(deletes the repo\)/);
+  });
+
   it("lets unknown tools through to runTool, which reports them", () => {
     expect(authorize(call("nope"), policy)).toBe("allow");
   });

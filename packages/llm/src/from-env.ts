@@ -11,6 +11,8 @@ export type ProviderSetup = {
   maxToolOutputChars: number;
   /** Prompt size (tokens) above which a run compacts its history. Override with COMPACT_AT_TOKENS. */
   compactAtTokens: number;
+  /** Cheaper model that reviews "review"-risk tool calls (Phase 8). Override with REVIEWER_MODEL. */
+  reviewerModel: string;
 };
 
 // Groq's free tier rejects any single request over 8K tokens (TPM limit), and the loop resends the
@@ -25,6 +27,9 @@ const DEFAULT_COMPACT_AT_TOKENS = 100_000;
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
 const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
+// Reviewers: small and fast. On Groq, gpt-oss-20b also has its own daily request quota.
+const GROQ_REVIEWER_MODEL = "openai/gpt-oss-20b";
+const CLAUDE_REVIEWER_MODEL = "claude-haiku-5-5";
 
 /**
  * Picks the LLM from env. LLM_PROVIDER = "groq" | "claude" (default: groq if GROQ_API_KEY is set,
@@ -47,6 +52,7 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
       label: `groq · ${model}`,
       maxToolOutputChars: outputCap(GROQ_TOOL_OUTPUT_CHARS),
       compactAtTokens: compactAt(GROQ_COMPACT_AT_TOKENS),
+      reviewerModel: env.REVIEWER_MODEL || GROQ_REVIEWER_MODEL,
     };
   }
   if (kind === "claude") {
@@ -58,6 +64,7 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
       label: `claude · ${model}`,
       maxToolOutputChars: outputCap(DEFAULT_TOOL_OUTPUT_CHARS),
       compactAtTokens: compactAt(DEFAULT_COMPACT_AT_TOKENS),
+      reviewerModel: env.REVIEWER_MODEL || CLAUDE_REVIEWER_MODEL,
     };
   }
   throw new Error(`Unknown LLM_PROVIDER "${kind}". Use "groq" or "claude".`);

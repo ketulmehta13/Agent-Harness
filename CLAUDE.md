@@ -19,7 +19,7 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 ## Layout
 - `apps/worker` Temporal worker (workflows/, activities/, tools/) · `apps/api` Express control plane · `apps/web` Next.js
 - `packages/shared` types + zod schemas · `packages/sandbox` AgentSandbox impls · `packages/llm` LLMProvider impls · `packages/db` Prisma
-- `evals/`, `scripts/`, `skills/` (markdown playbooks listed in the system prompt, loaded with `read_skill`)
+- `evals/` (`cases.ts` = task + checker each, `run.ts` = runner with its own worker on the `evals` queue), `scripts/`, `skills/` (markdown playbooks listed in the system prompt, loaded with `read_skill`)
 - Internal packages export TS source directly (`"exports": {".": "./src/index.ts"}`); run with tsx. Relative imports use `.js` extensions (NodeNext).
 
 ## Non-negotiable harness rules
@@ -42,10 +42,11 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `pnpm worker` (Temporal worker; needs `temporal server start-dev`) · `pnpm start-run [--task ...|git|long|memory1|memory2|helper] [--key ...]` (start a durable run, stream events from Redis; `long` = Phase 6 compaction demo, `memory1`→`memory2` and `helper` = Phase 7 demos)
 - `pnpm api` (Express control plane on :4000; needs JWT_SECRET) · GitHub webhooks locally: `npx smee-client --target http://localhost:4000/webhooks/github`
 - `pnpm test` needs Postgres up: API tests use the `harness_test` DB (migrated by apps/api/test/global-setup.ts)
+- `pnpm evals [name ...]` (runs the evals live, prints the pass rate, exit 1 on any failure; needs Temporal, Docker, Postgres, Redis, LLM key)
 - `pnpm approve-run <runId> yes|no` (answer a pending approval; `pnpm approve` is pnpm's own command) · `pnpm sandbox:build` (harness-sandbox image: python:3.12-slim + git)
 - `pnpm demo:loop` (Phase 1 demo: needs Docker + GROQ_API_KEY, or LLM_PROVIDER=claude + ANTHROPIC_API_KEY)
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-7.md done; crash-test.md there too).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-8.md done; crash-test.md there too).
 Git: no Claude co-author/attribution lines in commits or PRs.

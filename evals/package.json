@@ -1,0 +1,20 @@
+{
+  "name": "@harness/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "evals": "tsx --env-file-if-exists=../.env run.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@harness/db": "workspace:*",
+    "@harness/shared": "workspace:*",
+    "@harness/worker": "workspace:*",
+    "@temporalio/client": "^1.28.0",
+    "@temporalio/worker": "^1.28.0"
+  }
+}

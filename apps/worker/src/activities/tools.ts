@@ -35,6 +35,7 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
   if (done?.output && typeof done.output === "object") return done.output as unknown as ToolOutcome;
 
   const sandbox = await sandboxFor(input.sandboxId);
+
   const redis = redisClient();
   const publish = (e: RunEvent) => void redis.publish(runChannel(input.workflowId), JSON.stringify(e)).catch(() => {});
 
@@ -44,7 +45,7 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
       tools,
       sandbox,
       // Live stdout goes straight to Redis: streaming through workflow history would bloat it.
-      { runId, userId: input.userId, step, onStdout: (chunk) => publish({ type: "stdout", step, chunk }) },
+      { runId, userId: input.userId, step, index, emit: publish, onStdout: (chunk) => publish({ type: "stdout", step, chunk }) },
       llmSetup().maxToolOutputChars,
     ),
   );

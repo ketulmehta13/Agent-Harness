@@ -32,6 +32,8 @@ type FakeOpts = {
   blocked?: string[];
   /** Extra RunConfig fields, as startRun returns them for a run with an agent. */
   config?: Partial<RunConfig>;
+  /** Reviewer verdict per call (an Error = the reviewer fails). Only used when config.policy.review is on. */
+  review?: (call: ToolCall) => "allow" | "ask_human" | "block" | Error;
   /** Runs inside callLLM before it returns reply n (0-based); used to send signals mid-call. */
   onLLM?: (n: number) => Promise<void>;
   /** What recallMemory returns. */
@@ -52,6 +54,10 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     sandboxes: [] as Parameters<Acts["createSandbox"]>[0][],
     summaries: [] as Parameters<Acts["summarizeHistory"]>[0][],
     memoryPasses: [] as Parameters<Acts["memoryPass"]>[0][],
+    reviews: [] as string[],
+    statuses: [] as string[],
+    pauses: 0,
+    resumes: 0,
   };
   let llmCalls = 0;
   const acts: Acts = {
@@ -62,6 +68,8 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
         policy: { risks: { bash: "review", git_push: "irreversible" }, blocked: opts.blocked ?? [] },
         maxSteps: 30,
         tools: ["bash", "git_push"],
+        idlePauseMs: 60_000,
+        threadTtlMs: 3_600_000,
         ...opts.config,
       };
     },
@@ -99,6 +107,15 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     resolveApproval: async ({ status }) => void log.approvals.push({ resolved: status }),
     publishEvent: async ({ event }) => void log.events.push(event),
     finishRun: async (f) => void log.finished.push(f),
+    setRunStatus: async ({ status }) => void log.statuses.push(status),
+    pauseSandbox: async () => void log.pauses++,
+    resumeSandbox: async () => void log.resumes++,
+    reviewToolCall: async ({ call }) => {
+      const v = opts.review?.(call) ?? "allow";
+      if (v instanceof Error) throw v;
+      log.reviews.push(`${call.name}:${v}`);
+      return { verdict: v, reason: `because ${v}`, model: "reviewer", usage, costUsd: 0.001 };
+    },
   };
   return { acts, log };
 }
@@ -347,6 +364,96 @@ describe("agentWorkflow", () => {
         env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [cronReq] }),
       );
       expect(log.started[0]!.req.idempotencyKey).toBe("sched-s1-2026-12-15T10:00:00Z");
+    }, 60_000);
+  });
+
+  describe("reviewer model", () => {
+    const reviewOn = { policy: { risks: { bash: "review" as const, git_push: "irreversible" as const }, blocked: [], review: true } };
+
+    it("a blocked verdict skips the tool and tells the model why; allowed calls run", async () => {
+      const { acts, log } = fakes([toolReply(1), toolReply(2), final()], {
+        config: reviewOn,
+        review: (c) => ((c.input as { command: string }).command === "echo 1" ? "block" : "allow"),
+      });
+      const { result } = await run(acts, "wf-review-block");
+      expect(result.status).toBe("COMPLETED");
+      expect(log.reviews).toEqual(["bash:block", "bash:allow"]);
+      expect(log.tools.map((t) => t.index)).toEqual([3]);
+      expect(lastToolOutput(log.llmInputs[1]!)).toMatch(/safety reviewer blocked it \(because block\)/);
+      expect(log.events).toContainEqual({ type: "review", tool: "bash", verdict: "block", reason: "because block" });
+      expect(result.costUsd).toBeCloseTo(0.032);
+    }, 60_000);
+
+    it("ask_human sends the call to the approval flow", async () => {
+      const { acts, log } = fakes([toolReply(1), final()], { config: reviewOn, review: () => "ask_human" });
+      const { result } = await run(acts, "wf-review-ask", async (h) => {
+        await approvalPending(h);
+        await h.signal(approvalSignal, true);
+      });
+      expect(result.status).toBe("COMPLETED");
+      expect(log.approvals).toEqual([{ requested: 1 }, { resolved: "APPROVED" }]);
+      expect(log.tools.map((t) => t.index)).toEqual([1]);
+    }, 60_000);
+
+    it("fails open with a warning when the reviewer itself errors", async () => {
+      const { acts, log } = fakes([toolReply(1), final()], {
+        config: reviewOn,
+        review: () => ApplicationFailure.nonRetryable("reviewer down", "X"),
+      });
+      const { result } = await run(acts, "wf-review-fail");
+      expect(result.status).toBe("COMPLETED");
+      expect(log.tools.map((t) => t.index)).toEqual([1]);
+      expect(log.events).toContainEqual({ type: "message", text: expect.stringMatching(/warning: reviewer unavailable \(reviewer down\)/) });
+    }, 60_000);
+  });
+
+  describe("always-on threads", () => {
+    const threadReq: RunRequest = { ...req, threadId: "t1", source: "chat" };
+    const startThread = (workflowId: string) =>
+      env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [threadReq] });
+    const until = async (cond: () => boolean) => {
+      for (let i = 0; i < 400 && !cond(); i++) await sleep(25);
+      if (!cond()) throw new Error("condition never became true");
+    };
+
+    it("goes IDLE after an answer, pauses the sandbox when idle, resumes on the next tool call, ends after the TTL", async () => {
+      const { acts, log } = fakes([toolReply(1), final("a1"), toolReply(2), final("a2")]);
+      const { result } = await run(
+        acts,
+        "wf-thread",
+        async (h) => {
+          await until(() => log.statuses.includes("IDLE"));
+          expect(log.pauses).toBe(0);
+          await env.sleep(90_000); // past idlePauseMs (60 s): the sandbox is paused
+          await until(() => log.pauses === 1);
+          await h.signal(messageSignal, { text: "now step two" });
+          await until(() => log.tools.length === 2);
+        },
+        startThread,
+      );
+      // No second message: idle again (paused again), then the 1 h TTL ends the run.
+      expect(result).toMatchObject({ status: "COMPLETED", finalText: "a2", steps: 4 });
+      expect(log.resumes).toBe(1);
+      expect(log.pauses).toBe(2);
+      expect(log.statuses).toEqual(["IDLE", "RUNNING", "IDLE"]);
+      expect(log.llmInputs[2]!.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("now step two") });
+      expect(log.finished).toHaveLength(1);
+      expect(log.finished[0]).toMatchObject({ status: "COMPLETED", sandboxId: "sbx-1" });
+    }, 60_000);
+
+    it("a stop while idle cancels the thread", async () => {
+      const { acts, log } = fakes([final("a1")]);
+      const { result } = await run(
+        acts,
+        "wf-thread-stop",
+        async (h) => {
+          await until(() => log.statuses.includes("IDLE"));
+          await h.signal(stopSignal);
+        },
+        startThread,
+      );
+      expect(result.status).toBe("CANCELLED");
+      expect(log.pauses).toBe(0);
     }, 60_000);
   });
 

@@ -2,6 +2,7 @@ import type { ToolSchema } from "@harness/shared";
 import { bashTool } from "./bash.js";
 import { makeGetToolDetails } from "./get-tool-details.js";
 import { memorySearchTool, readSkillTool, scratchpadTool } from "./memory-tools.js";
+import { sendToUserTool } from "./send-to-user.js";
 import { spawnHelperTool } from "./spawn-helper.js";
 import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
@@ -14,8 +15,8 @@ export { toToolSchema, toToolStub };
 /** Tools an agent can be given (the API validates agent configs against these names). */
 export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitPushTool] as AnyTool[];
 
-/** Harness tools offered to every run (not agent-selectable): memory, skills, delegation. */
-const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool] as AnyTool[];
+/** Harness tools offered to every run (not agent-selectable): memory, skills, delegation, output. */
+const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool, sendToUserTool] as AnyTool[];
 
 /** Harness meta-tool, offered to every run: the full schemas behind the name-only tool list. */
 export const getToolDetailsTool = makeGetToolDetails([...defaultTools, ...memoryTools]) as AnyTool;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentSandbox } from "@harness/sandbox";
+import { FakeSandbox } from "../test-fakes.js";
+import { bashTool } from "./bash.js";
 import { allTools, defaultTools, getToolDetailsTool, offeredToolSchemas, toolMap, toToolSchema } from "./registry.js";
 
 describe("tool registry", () => {
@@ -23,6 +25,16 @@ describe("tool registry", () => {
     ]);
   });
 
+  it("bash saves long stdout raw, so file line N is printed line N", async () => {
+    const lines = Array.from({ length: 1_000 }, (_, i) => String(i + 1)).join("\n");
+    const sbx = new FakeSandbox(() => ({ stdout: lines, stderr: "", exitCode: 0 }));
+    const out = await bashTool.execute(sbx, { command: "seq 1000" }, { runId: "r1", userId: "u", step: 1, index: 7 });
+    expect(out).toContain("saved to /tmp/harness/r1-7.stdout.txt");
+    expect(sbx.files.get("/tmp/harness/r1-7.stdout.txt")!.split("\n")[499]).toBe("500");
+    const short = await bashTool.execute(new FakeSandbox(() => ({ stdout: "hi", stderr: "", exitCode: 0 })), { command: "echo hi" }, { runId: "r1", userId: "u", step: 1, index: 8 });
+    expect(short).not.toContain("saved to");
+  });
+
   it("rejects duplicate names", () => {
     expect(() => toolMap([defaultTools[0]!, defaultTools[0]!])).toThrow(/Duplicate/);
   });
@@ -38,7 +50,7 @@ describe("tool registry", () => {
   });
 
   it("get_tool_details returns full schemas and names unknown tools", async () => {
-    const out = await getToolDetailsTool.execute({} as AgentSandbox, { names: ["read_file", "nope"] }, { runId: "r", userId: "u", step: 1 });
+    const out = await getToolDetailsTool.execute({} as AgentSandbox, { names: ["read_file", "nope"] }, { runId: "r", userId: "u", step: 1, index: 0 });
     const [json, note] = out.split("\n\n");
     expect(JSON.parse(json!)).toEqual([toToolSchema(defaultTools[1]!)]);
     expect(note).toMatch(/Unknown tools: nope/);

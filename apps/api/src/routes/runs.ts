@@ -21,7 +21,7 @@ const StartRun = z.object({
 });
 
 const ListRuns = z.object({
-  status: z.enum(["QUEUED", "RUNNING", "WAITING_APPROVAL", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
+  status: z.enum(["QUEUED", "RUNNING", "WAITING_APPROVAL", "IDLE", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
   agentId: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().min(1).optional(),
@@ -90,7 +90,7 @@ export function runRoutes(deps: AppDeps): Router {
   r.get("/:id", async (req, res) => {
     const run = await db.run.findFirst({
       where: { id: req.params.id!, userId: userId(res) },
-      include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } } },
+      include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } } },
     });
     if (!run) throw notFound("run");
     res.json(run);

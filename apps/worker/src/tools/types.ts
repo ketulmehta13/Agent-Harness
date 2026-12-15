@@ -1,4 +1,5 @@
 import type { AgentSandbox } from "@harness/sandbox";
+import type { RunEvent } from "@harness/shared";
 import type { z } from "zod";
 
 export type Risk = "safe" | "review" | "irreversible";
@@ -9,6 +10,10 @@ export type ToolCtx = {
   /** Whose run this is: memory tools read and write this user's memory. */
   userId: string;
   step: number;
+  /** This call's Step-row index: the idempotency key for tools with side effects outside the sandbox. */
+  index: number;
+  /** Publishes a RunEvent for this run (best-effort). */
+  emit?: (event: RunEvent) => void;
   /** Live stdout chunks, forwarded as `stdout` RunEvents. */
   onStdout?: (chunk: string) => void;
 };

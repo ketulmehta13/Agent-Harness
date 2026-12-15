@@ -28,6 +28,10 @@ export type RunConfig = {
   compactAtTokens?: number;
   /** Skill names + descriptions for the system prompt. */
   skills?: SkillInfo[];
+  /** Threads: pause the sandbox after this long without a message (SANDBOX_IDLE_MINUTES). */
+  idlePauseMs: number;
+  /** Threads: end the run after this long without a message (THREAD_TTL_HOURS). */
+  threadTtlMs: number;
 };
 
 /** The agent fields startRun applies (a subset of the Agent row, so tests can pass plain objects). */
@@ -41,6 +45,8 @@ export type AgentSettings = {
 
 const DEFAULT_APPROVAL_TIMEOUT_MINUTES = 15;
 const DEFAULT_MAX_STEPS = 30;
+const DEFAULT_IDLE_MINUTES = 10;
+const DEFAULT_THREAD_TTL_HOURS = 24;
 
 export type StartRunInput = {
   runId: string;
@@ -82,8 +88,12 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
 }
 
 export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = process.env): RunConfig {
-  const minutes = Number(env.APPROVAL_TIMEOUT_MINUTES || DEFAULT_APPROVAL_TIMEOUT_MINUTES);
-  if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("APPROVAL_TIMEOUT_MINUTES must be a positive number");
+  const positive = (name: string, fallback: number) => {
+    const n = Number(env[name] || fallback);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number`);
+    return n;
+  };
+  const minutes = positive("APPROVAL_TIMEOUT_MINUTES", DEFAULT_APPROVAL_TIMEOUT_MINUTES);
   const all = defaultTools.map((t) => t.name);
   const chosen = agent?.tools.length ? all.filter((n) => agent.tools.includes(n)) : all;
   // Every run gets the harness tools: get_tool_details (the model sees tool names only and fetches
@@ -92,10 +102,14 @@ export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = 
   const envBlocked = (env.BLOCKED_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     approvalTimeoutMs: Math.round(minutes * 60_000),
+    idlePauseMs: Math.round(positive("SANDBOX_IDLE_MINUTES", DEFAULT_IDLE_MINUTES) * 60_000),
+    threadTtlMs: Math.round(positive("THREAD_TTL_HOURS", DEFAULT_THREAD_TTL_HOURS) * 3_600_000),
     policy: {
       risks: Object.fromEntries(allTools.map((t) => [t.name, t.risk])),
       // Tools the agent doesn't have are blocked too: the model isn't offered them, but it could still name one.
       blocked: [...new Set([...envBlocked, ...all.filter((n) => !tools.includes(n))])],
+      // The reviewer model checks "review"-risk calls unless REVIEWER=off.
+      review: env.REVIEWER !== "off",
     },
     maxSteps: agent?.maxSteps ?? DEFAULT_MAX_STEPS,
     tools,
@@ -141,6 +155,14 @@ export type FinishRunInput = {
   usage: Usage;
   costUsd: number;
 };
+
+/** Status while a run lives on: a thread going IDLE after an answer, and back to RUNNING on a message. */
+export async function setRunStatus(input: { runId: string; status: "RUNNING" | "IDLE"; finalText?: string }): Promise<void> {
+  await prisma.run.update({
+    where: { id: input.runId },
+    data: { status: input.status, ...(input.finalText !== undefined ? { finalText: input.finalText } : {}) },
+  });
+}
 
 /** Records the outcome and kills the sandbox. Idempotent: rewriting the same values and killing twice are harmless. */
 export async function finishRun(f: FinishRunInput): Promise<void> {

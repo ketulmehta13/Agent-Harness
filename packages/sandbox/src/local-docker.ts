@@ -58,9 +58,13 @@ export class LocalDockerSandbox implements AgentSandbox {
     return new LocalDockerSandbox(name, image);
   }
 
-  /** Reattach by id (container name), e.g. after a worker restart. Fails if the container is gone. */
+  /**
+   * Reattach by id (container name), e.g. after a worker restart. Fails if the container is gone.
+   * A paused container (idle thread) is unpaused, like E2B's connect resumes a paused sandbox.
+   */
   static async connect(id: string): Promise<LocalDockerSandbox> {
     if (!(await isRunning(id))) throw new Error(`Sandbox container ${id} is not running`);
+    if (await isPaused(id)) await dockerOrThrow(["unpause", id]);
     return new LocalDockerSandbox(id, await imageOf(id));
   }
 
@@ -113,6 +117,11 @@ export class LocalDockerSandbox implements AgentSandbox {
 
 async function isRunning(name: string): Promise<boolean> {
   const r = await docker(["inspect", "-f", "{{.State.Running}}", name]);
+  return r.exitCode === 0 && r.stdout.trim() === "true";
+}
+
+async function isPaused(name: string): Promise<boolean> {
+  const r = await docker(["inspect", "-f", "{{.State.Paused}}", name]);
   return r.exitCode === 0 && r.stdout.trim() === "true";
 }
 

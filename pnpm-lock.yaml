@@ -287,6 +287,28 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  evals:
+    dependencies:
+      '@harness/db':
+        specifier: workspace:*
+        version: link:../packages/db
+      '@harness/shared':
+        specifier: workspace:*
+        version: link:../packages/shared
+      '@harness/worker':
+        specifier: workspace:*
+        version: link:../apps/worker
+      '@temporalio/client':
+        specifier: ^1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.1)
+      '@temporalio/worker':
+        specifier: ^1.28.0
+        version: 1.28.0(esbuild@0.28.2)(lightningcss@1.33.0)(long@5.3.2)(postcss@8.5.35)(protobufjs@8.8.1)
+    devDependencies:
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+
   packages/db:
     dependencies:
       '@prisma/client':

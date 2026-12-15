@@ -12,6 +12,8 @@ enum RunStatus {
   QUEUED
   RUNNING
   WAITING_APPROVAL
+  /// A thread that answered and is waiting for the next message (sandbox may be paused).
+  IDLE
   COMPLETED
   FAILED
   CANCELLED
@@ -97,6 +99,7 @@ model Run {
   finishedAt     DateTime?
   steps          Step[]
   approvals      Approval[]
+  userMessages   UserMessage[]
 
   @@index([userId, createdAt])
   @@index([status])
@@ -163,4 +166,17 @@ model MemoryEvent {
 
   @@index([userId, occurredAt])
   @@index([search], type: Gin)
+}
+
+/// What the agent sent to the user with send_to_user: the run's only user-visible output.
+/// (runId, index) is the tool call's step index, so a retried call never sends twice.
+model UserMessage {
+  id        String   @id @default(cuid())
+  runId     String
+  run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  index     Int
+  text      String
+  createdAt DateTime @default(now())
+
+  @@unique([runId, index])
 }

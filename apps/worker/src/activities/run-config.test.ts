@@ -6,7 +6,7 @@ const agent = { systemPrompt: "  Be brief.  ", model: "m-1", tools: ["bash", "re
 describe("runConfig", () => {
   it("without an agent: every tool, default steps, env allowlist (no override)", () => {
     const c = runConfig(null, { APPROVAL_TIMEOUT_MINUTES: "2", BLOCKED_TOOLS: "git_push" });
-    expect(c.tools).toEqual(["bash", "read_file", "write_file", "git_push", "get_tool_details", "memory_search", "scratchpad", "read_skill", "spawn_helper"]);
+    expect(c.tools).toEqual(["bash", "read_file", "write_file", "git_push", "get_tool_details", "memory_search", "scratchpad", "read_skill", "spawn_helper", "send_to_user"]);
     expect(c.policy.risks.get_tool_details).toBe("safe");
     expect(c.policy.blocked).toEqual(["git_push"]);
     expect(c.maxSteps).toBe(30);
@@ -24,9 +24,20 @@ describe("runConfig", () => {
 
   it("an agent with no tools listed gets them all; an empty allowlist means no network", () => {
     const c = runConfig({ ...agent, tools: [], allowOut: [], model: null, systemPrompt: "" }, {});
-    expect(c.tools).toHaveLength(9);
+    expect(c.tools).toHaveLength(10);
     expect(c.allowOut).toEqual([]);
     expect(c).not.toHaveProperty("instructions");
+  });
+
+  it("reviewer on by default (REVIEWER=off turns it off); idle pause and thread TTL from env", () => {
+    const c = runConfig(null, {});
+    expect(c.policy.review).toBe(true);
+    expect(c.idlePauseMs).toBe(10 * 60_000);
+    expect(c.threadTtlMs).toBe(24 * 3_600_000);
+    const d = runConfig(null, { REVIEWER: "off", SANDBOX_IDLE_MINUTES: "0.5", THREAD_TTL_HOURS: "1" });
+    expect(d.policy.review).toBe(false);
+    expect(d.idlePauseMs).toBe(30_000);
+    expect(d.threadTtlMs).toBe(3_600_000);
   });
 
   it("rejects a bad approval timeout", () => {

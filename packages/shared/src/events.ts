@@ -2,6 +2,8 @@ export type RunStatus =
   | "QUEUED"
   | "RUNNING"
   | "WAITING_APPROVAL"
+  /** A thread that answered and waits for the next message. */
+  | "IDLE"
   | "COMPLETED"
   | "FAILED"
   | "CANCELLED";
@@ -14,6 +16,10 @@ export type RunEvent =
   | { type: "tool_result"; step: number; name: string; output: string; durationMs: number }
   | { type: "approval_needed"; approvalId: string; action: string }
   | { type: "message"; text: string }
+  /** send_to_user: the only output meant for the user (the dashboard's Messages tab). */
+  | { type: "user_message"; text: string }
+  /** The reviewer model's verdict on a "review"-risk tool call. */
+  | { type: "review"; tool: string; verdict: "allow" | "ask_human" | "block"; reason: string }
   | {
       type: "usage";
       tokensIn: number;

@@ -8,6 +8,10 @@
 // Long runs compact: when the prompt grows past a threshold, older steps are summarized and the
 // workflow continues-as-new with slim state (Carried), which keeps both the prompt and Temporal's
 // event history bounded. The run keeps its identity, counters, budget and sandbox across the hop.
+//
+// Threads are always-on: after an answer the run goes IDLE and waits for the next message instead
+// of ending. Idle long enough and the sandbox is paused (between turns only, never mid-turn); the
+// next tool call resumes it. With no message for THREAD_TTL_HOURS the run completes.
 import {
   ActivityFailure,
   condition,
@@ -24,7 +28,7 @@ import type { RunEvent, RunRequest, ToolCall, ToolResult } from "@harness/shared
 import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
 import type { ToolOutcome } from "../tools/execute.js";
-import { authorize, notRunResult } from "../core/authorize.js";
+import { authorize, notRunResult, type Decision, type NotRunReason } from "../core/authorize.js";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import {
   addUsage,
@@ -63,6 +67,10 @@ export type Carried = {
   transcript: Transcript;
   /** Messages that arrived but weren't read yet. */
   inbox: string[];
+  /** Step count when the current turn began: the step limit applies per turn (threads have many). */
+  turnStart?: number;
+  /** The sandbox was paused while the thread was idle and must be resumed before the next tool call. */
+  sandboxPaused?: boolean;
 };
 
 /** Set when this run is a helper started by spawn_helper. */
@@ -106,6 +114,12 @@ const llm = proxyActivities<typeof activities>({
   heartbeatTimeout: "30 seconds",
   retry: { maximumAttempts: 5, initialInterval: "2 seconds", backoffCoefficient: 2, maximumInterval: "1 minute" },
 });
+const reviewer = proxyActivities<typeof activities>({
+  // Short and few retries: a stuck reviewer must not stall the run (it fails open, see reviewCall).
+  startToCloseTimeout: "2 minutes",
+  heartbeatTimeout: "30 seconds",
+  retry: { maximumAttempts: 3, initialInterval: "2 seconds", backoffCoefficient: 2 },
+});
 const tools = proxyActivities<typeof activities>({
   startToCloseTimeout: "5 minutes",
   heartbeatTimeout: "30 seconds",
@@ -134,6 +148,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   let sandboxId: string | undefined = carried?.sandboxId ?? helper?.sandboxId;
   /** Time spent waiting for humans; excluded from the wall-time limit, which guards runaway work. */
   let waitedMs = carried?.waitedMs ?? 0;
+  let turnStart = carried?.turnStart ?? 0;
+  let sandboxPaused = carried?.sandboxPaused ?? false;
 
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
   const inbox: string[] = [...(carried?.inbox ?? [])];
@@ -170,8 +186,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   };
 
   /** Records a tool call that did not run, so the Step log and the model both see why. */
-  const skipTool = async (call: ToolCall, idx: number, reason: "blocked" | "rejected" | "timed_out"): Promise<ToolOutcome> => {
-    const out: ToolOutcome = { output: notRunResult(call.name, reason), isError: true, durationMs: 0 };
+  const skipTool = async (call: ToolCall, idx: number, reason: NotRunReason, detail?: string): Promise<ToolOutcome> => {
+    const out: ToolOutcome = { output: notRunResult(call.name, reason, detail), isError: true, durationMs: 0 };
     await db.saveStep({ runId, index: idx, kind: "tool", name: call.name, input: { id: call.id, input: call.input }, output: out, durationMs: 0 });
     return out;
   };
@@ -262,6 +278,67 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       }
     };
 
+    /**
+     * Reviewer model for a "review"-risk call: allow, ask a human, or block (with its reason).
+     * Fails open: if the reviewer itself errors, the call is allowed with a warning. The reviewer is
+     * a tripwire, not the boundary (the sandbox is), and failing closed would stall unattended runs.
+     */
+    const reviewCall = async (call: ToolCall): Promise<{ decision: Exclude<Decision, "review">; reason: string }> => {
+      try {
+        const r = await reviewer.reviewToolCall({ task: req.task, call });
+        addUsage(usage, r.usage);
+        cost += r.costUsd;
+        await emit({ type: "review", tool: call.name, verdict: r.verdict, reason: r.reason });
+        return { decision: r.verdict === "ask_human" ? "ask" : r.verdict, reason: r.reason };
+      } catch (err) {
+        const reason = `reviewer unavailable (${failureMessage(err)}); allowed`;
+        log.warn("reviewer failed open", { runId, tool: call.name, error: failureMessage(err) });
+        await emit({ type: "message", text: `warning: ${reason}: ${call.name}` });
+        return { decision: "allow", reason };
+      }
+    };
+
+    /**
+     * Thread idle wait after an answer. Pauses the sandbox after idlePauseMs without a message; ends
+     * after threadTtlMs. Durable timers: a worker restart resumes the same wait.
+     */
+    const idle = async (finalText: string): Promise<"message" | "stop" | "expired"> => {
+      await db.setRunStatus({ runId, status: "IDLE", finalText });
+      await emit({ type: "status", status: "IDLE" });
+      const t0 = Date.now();
+      const woke = () => inbox.length > 0 || stopRequested;
+      let got = await condition(woke, config.idlePauseMs);
+      if (!got && !sandboxPaused) {
+        try {
+          await sandboxes.pauseSandbox({ sandboxId: activeSandboxId });
+          sandboxPaused = true;
+          await emit({ type: "message", text: "sandbox paused (idle)" });
+        } catch (err) {
+          await emit({ type: "message", text: `sandbox pause failed: ${failureMessage(err)}` });
+        }
+      }
+      if (!got) got = await condition(woke, Math.max(0, config.threadTtlMs - (Date.now() - t0)));
+      // Idle time is waiting on the user, not work: excluded from the wall-time limit.
+      waitedMs += Date.now() - t0;
+      if (stopRequested) return "stop";
+      if (!got) return "expired";
+      await db.setRunStatus({ runId, status: "RUNNING" });
+      await emit({ type: "status", status: "RUNNING" });
+      return "message";
+    };
+
+    /** Runs an authorized call: spawn_helper as a child workflow, anything else as the runTool activity. */
+    const execute = async (call: ToolCall, idx: number): Promise<ToolOutcome> => {
+      if (sandboxPaused) {
+        // Lazy resume: only when the next turn actually needs the sandbox.
+        await sandboxes.resumeSandbox({ sandboxId: activeSandboxId });
+        sandboxPaused = false;
+        await emit({ type: "message", text: "sandbox resumed" });
+      }
+      if (call.name === SPAWN_HELPER) return runHelper(call, idx);
+      return tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call });
+    };
+
     /** spawn_helper: runs a helper agent as a child workflow and returns its short report. */
     const runHelper = async (call: ToolCall, idx: number): Promise<ToolOutcome> => {
       const t0 = Date.now();
@@ -329,6 +406,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         step,
         index,
         waitedMs,
+        turnStart,
+        sandboxPaused,
         sandboxId: activeSandboxId,
         system,
         config,
@@ -349,7 +428,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       return await continueAsNew<typeof agentWorkflow>(input, next, helper);
     };
 
-    while (step < limits.maxSteps) {
+    while (step - turnStart < limits.maxSteps) {
       if (stopRequested) return await finish("CANCELLED", { error: "stopped by user" });
       if (Date.now() - startedAt - waitedMs > limits.maxWallMs) {
         return await finish("FAILED", { error: `wall time limit (${limits.maxWallMs} ms) exceeded` });
@@ -401,9 +480,16 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       if (res.type === "final") {
         await emit({ type: "llm", step, text: res.text });
         await rememberTurn(res.text);
-        if (inbox.length === 0) return await finish("COMPLETED", { finalText: res.text });
-        // A message arrived while the model was answering: let it respond to that instead of ending.
+        const isThread = req.threadId !== undefined && !helper;
+        if (inbox.length === 0 && !isThread) return await finish("COMPLETED", { finalText: res.text });
+        // A thread (or a message that arrived while the model answered) continues: keep the answer.
         history.push({ role: "assistant", text: res.text, providerData: res.providerData });
+        if (inbox.length === 0) {
+          const woke = await idle(res.text);
+          if (woke === "stop") return await finish("CANCELLED", { error: "stopped by user" });
+          if (woke === "expired") return await finish("COMPLETED", { finalText: res.text });
+        }
+        turnStart = step; // a new turn gets the full step budget
         continue;
       }
 
@@ -428,20 +514,17 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         if (stopRequested) return await finish("CANCELLED", { error: "stopped by user" });
         const idx = index++;
         let out: ToolOutcome;
-        const decision = authorize(call, config.policy);
+        const first = authorize(call, config.policy);
+        const reviewed = first === "review" ? await reviewCall(call) : null;
+        const decision = reviewed?.decision ?? (first as Exclude<Decision, "review">);
         if (decision === "block") {
-          out = await skipTool(call, idx, "blocked");
-        } else if (call.name === SPAWN_HELPER) {
-          out = await runHelper(call, idx);
+          out = reviewed ? await skipTool(call, idx, "reviewer", reviewed.reason) : await skipTool(call, idx, "blocked");
         } else if (decision === "ask") {
           const outcome = await askHuman(call, idx, config.approvalTimeoutMs);
           if (outcome === "CANCELLED") return await finish("CANCELLED", { error: "stopped by user while waiting for approval" });
-          out =
-            outcome === "APPROVED"
-              ? await tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call })
-              : await skipTool(call, idx, outcome === "REJECTED" ? "rejected" : "timed_out");
+          out = outcome === "APPROVED" ? await execute(call, idx) : await skipTool(call, idx, outcome === "REJECTED" ? "rejected" : "timed_out");
         } else {
-          out = await tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call });
+          out = await execute(call, idx);
         }
         await emit({ type: "tool_result", step, name: call.name, output: out.output, durationMs: out.durationMs });
         results.push({ toolCallId: call.id, output: out.output, isError: out.isError });

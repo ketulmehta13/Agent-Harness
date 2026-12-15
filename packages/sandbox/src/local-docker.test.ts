@@ -35,6 +35,13 @@ describe.skipIf(!hasDocker)("LocalDockerSandbox (integration)", () => {
     expect(await sbx.readFile(path)).toBe(data);
   });
 
+  it("connect() unpauses a paused container and keeps its files (idle thread resume)", async () => {
+    await sbx.writeFile("keep.txt", "still here");
+    await sbx.pause();
+    const again = await LocalDockerSandbox.connect(sbx.id);
+    expect((await again.exec("cat keep.txt")).stdout).toBe("still here");
+  }, 60_000);
+
   it("times out long commands with exit code 124", async () => {
     const r = await sbx.exec("sleep 10", { timeoutMs: 1_000 });
     expect(r.exitCode).toBe(124);
