@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "db:generate": "pnpm --filter @harness/db generate",
-    "db:migrate": "pnpm --filter @harness/db migrate"
+    "db:migrate": "pnpm --filter @harness/db migrate",
+    "demo:loop": "pnpm --filter @harness/scripts demo:loop"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

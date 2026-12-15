@@ -47,7 +47,7 @@ pnpm dev
 ## Progress
 
 - [x] Phase 0: monorepo setup
-- [ ] Phase 1: bare agent loop
+- [x] Phase 1: bare agent loop (`pnpm demo:loop`)
 - [ ] Phase 2: E2B sandbox
 - [ ] Phase 3: durable loop with Temporal
 - [ ] Phase 4: human in the loop

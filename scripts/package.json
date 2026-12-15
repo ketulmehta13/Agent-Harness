@@ -1,0 +1,18 @@
+{
+  "name": "@harness/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo:loop": "tsx --env-file-if-exists=../.env demo-loop.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@harness/llm": "workspace:*",
+    "@harness/sandbox": "workspace:*",
+    "@harness/worker": "workspace:*"
+  }
+}

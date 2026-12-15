@@ -3,11 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/harness.ts"
+  },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
     "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@harness/llm": "workspace:*",
+    "@harness/sandbox": "workspace:*",
+    "@harness/shared": "workspace:*",
+    "zod": "^4.6.7"
   }
 }

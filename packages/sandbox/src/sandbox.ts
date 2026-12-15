@@ -1,0 +1,19 @@
+export type ExecResult = { stdout: string; stderr: string; exitCode: number };
+
+export type ExecOptions = { timeoutMs?: number; onStdout?: (s: string) => void };
+
+/**
+ * Where agent-generated commands run. Never the host.
+ * Implementations: LocalDockerSandbox (dev), E2BSandbox (Phase 2).
+ */
+export interface AgentSandbox {
+  readonly id: string;
+  exec(cmd: string, o?: ExecOptions): Promise<ExecResult>;
+  readFile(path: string): Promise<string>;
+  writeFile(path: string, data: string): Promise<void>;
+  screenshot?(): Promise<Uint8Array>;
+  /** Returns a snapshot id. */
+  checkpoint(): Promise<string>;
+  pause(): Promise<void>;
+  kill(): Promise<void>;
+}

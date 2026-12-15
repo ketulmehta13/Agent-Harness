@@ -11,5 +11,9 @@
   },
   "devDependencies": {
     "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@harness/shared": "workspace:*"
   }
 }

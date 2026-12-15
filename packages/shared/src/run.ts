@@ -1,0 +1,35 @@
+import { z } from "zod";
+
+export type RunSource = "chat" | "cron" | "webhook" | "api";
+
+/** Every trigger (chat, cron, webhook, API) is normalized to this shape before a run starts. */
+export type RunRequest = {
+  source: RunSource;
+  userId: string;
+  task: string;
+  context?: unknown;
+  idempotencyKey: string;
+  threadId?: string;
+};
+
+export const RunRequestSchema = z.object({
+  source: z.enum(["chat", "cron", "webhook", "api"]),
+  userId: z.string().min(1),
+  task: z.string().min(1),
+  context: z.unknown().optional(),
+  idempotencyKey: z.string().min(1),
+  threadId: z.string().min(1).optional(),
+});
+
+/** Validates an external payload and returns it in the exact RunRequest shape (no `undefined` keys). */
+export function parseRunRequest(input: unknown): RunRequest {
+  const r = RunRequestSchema.parse(input);
+  return {
+    source: r.source,
+    userId: r.userId,
+    task: r.task,
+    idempotencyKey: r.idempotencyKey,
+    ...(r.context !== undefined ? { context: r.context } : {}),
+    ...(r.threadId !== undefined ? { threadId: r.threadId } : {}),
+  };
+}

@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "evals"
+  - "scripts"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true
@@ -19,3 +20,4 @@ minimumReleaseAgeExclude:
   - "@typescript-eslint/utils@8.76.0"
   - "@typescript-eslint/visitor-keys@8.76.0"
   - typescript-eslint@8.76.0
+  - "@anthropic-ai/sdk@1.21.0"
