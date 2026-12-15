@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "demo:loop": "tsx --env-file-if-exists=../.env demo-loop.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "demo:e2b": "tsx --env-file-if-exists=../.env demo-e2b.ts"
   },
   "devDependencies": {
     "typescript": "~6.0.3"

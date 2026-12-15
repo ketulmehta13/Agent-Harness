@@ -37,9 +37,11 @@ Version notes: TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 
 - `docker compose up -d` (Postgres pgvector:pg16 + Redis 7) · `temporal server start-dev`
 - `pnpm install` · `pnpm dev` · `pnpm typecheck` · `pnpm lint` · `pnpm test`
 - `pnpm db:migrate` (prisma migrate dev) · `pnpm db:generate`
+- `pnpm demo:e2b [repo-url]` (Phase 2 demo: clone + test a repo in E2B; needs E2B_API_KEY + an LLM key)
+- `SANDBOX=local|e2b` in .env picks the sandbox for `pnpm demo:loop`
 - `pnpm demo:loop` (Phase 1 demo: needs Docker + GROQ_API_KEY, or LLM_PROVIDER=claude + ANTHROPIC_API_KEY)
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md, phase-1.md done).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md, phase-1.md, phase-2.md done).
 Git: no Claude co-author/attribution lines in commits or PRs.

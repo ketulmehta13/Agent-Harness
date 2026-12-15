@@ -3,7 +3,7 @@ import { wrapUntrusted } from "../lib/untrusted.js";
 import type { Tool } from "./types.js";
 
 const schema = z.strictObject({
-  path: z.string().describe("File path in the sandbox, absolute or relative to /workspace."),
+  path: z.string().describe("File path in the sandbox, absolute or relative to the working directory."),
 });
 
 export const readFileTool: Tool<z.infer<typeof schema>> = {

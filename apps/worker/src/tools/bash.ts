@@ -6,14 +6,14 @@ const BASH_TIMEOUT_MS = 120_000;
 
 // All fields required + strictObject: Claude's `strict: true` tools need that schema shape.
 const schema = z.strictObject({
-  command: z.string().describe("Shell command to run with `sh -c` in /workspace."),
+  command: z.string().describe("Shell command to run in the sandbox's working directory."),
 });
 
 export const bashTool: Tool<z.infer<typeof schema>> = {
   name: "bash",
   description:
-    "Run a shell command in the isolated sandbox (Debian, Python 3.12, no network). " +
-    "Working directory is /workspace and files persist between calls. " +
+    "Run a shell command in the isolated sandbox. " +
+    "Files persist between calls; each call starts in the working directory. " +
     `Each call times out after ${BASH_TIMEOUT_MS / 1000}s. Returns exit code, stdout and stderr. ` +
     "Long output is truncated and saved to a file whose path is returned.",
   schema,

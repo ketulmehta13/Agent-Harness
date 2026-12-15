@@ -45,6 +45,10 @@ export class LocalDockerSandbox implements AgentSandbox {
     return new LocalDockerSandbox(name);
   }
 
+  describe(): string {
+    return `Debian Linux container with Python 3.12 and pip. Working directory ${WORKDIR}. There is no network access.`;
+  }
+
   async exec(cmd: string, o: ExecOptions = {}): Promise<ExecResult> {
     const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const secs = Math.max(1, Math.ceil(timeoutMs / 1000));

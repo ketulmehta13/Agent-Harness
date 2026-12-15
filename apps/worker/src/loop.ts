@@ -51,8 +51,11 @@ export type LoopResult = {
   messages: Msg[];
 };
 
-// Stable across runs and steps so it stays in the prompt cache (rule 9). No dates, no run ids.
-const SYSTEM_PROMPT = `You are an autonomous agent working inside an isolated Linux sandbox (Debian, Python 3.12, no network access). Your working directory is /workspace.
+const DEFAULT_ENVIRONMENT = "Isolated Linux sandbox.";
+
+// Stable across steps (and across runs on the same sandbox type) so it stays in the prompt cache
+// (rule 9). No dates, no run ids: those go in the first user message.
+const systemPrompt = (environment: string) => `You are an autonomous agent working inside an isolated sandbox. Environment: ${environment}
 
 Use the tools to do the task end to end: write files, run them, check the results, and fix problems yourself. Do not ask the user questions; make reasonable assumptions and state them.
 
@@ -72,6 +75,7 @@ export async function runAgentLoop(input: RunLoopInput): Promise<LoopResult> {
   const tools = toolMap(input.tools ?? defaultTools);
   const toolSchemas = [...tools.values()].map(toToolSchema);
   const startedAt = now();
+  const system = systemPrompt(input.sandbox.describe?.() ?? DEFAULT_ENVIRONMENT);
 
   const usage: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   let cost = 0;
@@ -95,7 +99,7 @@ export async function runAgentLoop(input: RunLoopInput): Promise<LoopResult> {
       step++;
 
       const res = await input.llm.chat({
-        system: SYSTEM_PROMPT,
+        system,
         messages,
         tools: toolSchemas,
         model,

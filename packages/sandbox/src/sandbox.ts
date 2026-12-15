@@ -12,6 +12,11 @@ export interface AgentSandbox {
   readFile(path: string): Promise<string>;
   writeFile(path: string, data: string): Promise<void>;
   screenshot?(): Promise<Uint8Array>;
+  /**
+   * One-line description of the environment (OS, working dir, network) for the system prompt.
+   * Not in the original spec: E2B and Docker differ, and the model should be told the truth.
+   */
+  describe?(): string;
   /** Returns a snapshot id. */
   checkpoint(): Promise<string>;
   pause(): Promise<void>;

@@ -14,7 +14,8 @@
     "test": "vitest run --passWithNoTests",
     "db:generate": "pnpm --filter @harness/db generate",
     "db:migrate": "pnpm --filter @harness/db migrate",
-    "demo:loop": "pnpm --filter @harness/scripts demo:loop"
+    "demo:loop": "pnpm --filter @harness/scripts demo:loop",
+    "demo:e2b": "pnpm --filter @harness/scripts demo:e2b"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

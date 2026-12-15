@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Tool } from "./types.js";
 
 const schema = z.strictObject({
-  path: z.string().describe("File path in the sandbox, absolute or relative to /workspace."),
+  path: z.string().describe("File path in the sandbox, absolute or relative to the working directory."),
   content: z.string().describe("Full file content. Overwrites the file; parent dirs are created."),
 });
 

@@ -2,13 +2,13 @@
 // Run from the repo root: pnpm demo:loop
 import { randomUUID } from "node:crypto";
 import { providerFromEnv } from "@harness/llm";
-import { dockerAvailable, LocalDockerSandbox } from "@harness/sandbox";
+import { dockerAvailable, sandboxFromEnv } from "@harness/sandbox";
 import { consoleLogger, runAgentLoop } from "@harness/worker";
 
 const TASK = "Write a Python script that prints the first 20 prime numbers, run it, and tell me the output.";
 
 async function main(): Promise<number> {
-  if (!(await dockerAvailable())) {
+  if ((process.env.SANDBOX || "local") === "local" && !(await dockerAvailable())) {
     console.error("Docker is not reachable. Start Docker Desktop and retry.");
     return 1;
   }
@@ -18,8 +18,9 @@ async function main(): Promise<number> {
   const runId = `demo-${randomUUID().slice(0, 8)}`;
   console.log(`run ${runId} · ${llm.label}\ntask: ${TASK}\n`);
 
-  const sandbox = await LocalDockerSandbox.create();
-  console.log(`sandbox container: ${sandbox.id}\n`);
+  // SANDBOX=local (Docker, default) or e2b. The primes task needs no network, so no allowlist.
+  const sandbox = await sandboxFromEnv();
+  console.log(`sandbox: ${sandbox.id}\n`);
   // `finally` doesn't run on Ctrl+C, so remove the container explicitly.
   process.once("SIGINT", () => {
     void sandbox.kill().finally(() => process.exit(130));
