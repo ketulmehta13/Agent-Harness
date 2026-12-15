@@ -12,3 +12,7 @@ Developer scripts, as the `@harness/scripts` workspace package. Run from the rep
   Temporal worker (`pnpm worker` must be running) and prints its events live from Redis. The default task
   is six slow, one-tool-per-step commands, made for the kill-the-worker crash test. Reusing a `--key`
   attaches to that run instead of starting a second one.
+- `pnpm start-run --task git`: Phase 4 demo. The agent commits to a repo in the sandbox and calls
+  `git_push` (irreversible) to a local bare remote; the run pauses until you answer.
+- `pnpm approve-run <runId> yes|no`: answers a run's pending approval (shows what it is first). Named
+  `approve-run` because `pnpm approve` is a built-in pnpm command.

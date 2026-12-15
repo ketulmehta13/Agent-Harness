@@ -16,8 +16,10 @@
     "db:migrate": "pnpm --filter @harness/db migrate",
     "demo:loop": "pnpm --filter @harness/scripts demo:loop",
     "demo:e2b": "pnpm --filter @harness/scripts demo:e2b",
+    "sandbox:build": "docker build -t harness-sandbox:latest packages/sandbox/docker",
     "worker": "pnpm --filter @harness/worker start",
-    "start-run": "pnpm --filter @harness/scripts start-run"
+    "start-run": "pnpm --filter @harness/scripts start-run",
+    "approve-run": "pnpm --filter @harness/scripts approve-run"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

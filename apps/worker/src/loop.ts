@@ -13,6 +13,7 @@ import {
   tokensIn,
 } from "./core/agent-core.js";
 import type { LoopLimits } from "./core/agent-core.js";
+import { authorize, notRunResult } from "./core/authorize.js";
 import { executeToolCall } from "./tools/execute.js";
 import { defaultTools, toolMap, toToolSchema } from "./tools/registry.js";
 import type { AnyTool } from "./tools/types.js";
@@ -61,6 +62,8 @@ export async function runAgentLoop(input: RunLoopInput): Promise<LoopResult> {
   const model = input.model ?? DEFAULT_MODEL;
   const tools = toolMap(input.tools ?? defaultTools);
   const toolSchemas = [...tools.values()].map(toToolSchema);
+  // The bare loop has no way to ask a human, so "ask" is treated as "block". Durable runs can ask.
+  const policy = { risks: Object.fromEntries([...tools.values()].map((t) => [t.name, t.risk])), blocked: [] };
   const startedAt = now();
   const system = systemPrompt(input.sandbox.describe?.() ?? DEFAULT_ENVIRONMENT);
 
@@ -123,6 +126,12 @@ export async function runAgentLoop(input: RunLoopInput): Promise<LoopResult> {
       // Sequential on purpose: tools share one sandbox, and ordering keeps logs readable.
       const results: ToolResult[] = [];
       for (const call of res.calls) {
+        if (authorize(call, policy) !== "allow") {
+          const output = notRunResult(call.name, "blocked");
+          emit({ type: "tool_result", step, name: call.name, output, durationMs: 0 });
+          results.push({ toolCallId: call.id, output, isError: true });
+          continue;
+        }
         const out = await executeToolCall(
           call,
           tools,

@@ -2,6 +2,7 @@
 // Run from the repo root (worker must be running: pnpm worker):
 //   pnpm start-run                      default multi-step task (good for the crash test)
 //   pnpm start-run --task "..."         your own task
+//   pnpm start-run --task git           Phase 4 demo: commit, then git_push (pauses for: pnpm approve-run <runId> yes|no)
 //   pnpm start-run --key <key>          idempotency key; reusing one attaches to that run instead of starting a new one
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -21,6 +22,17 @@ const DEFAULT_TASK = `Do the following 6 steps in order. Make exactly ONE bash t
 6. Run: cat /tmp/progress.log
 Then reply with the exact contents of /tmp/progress.log as your final answer.`;
 
+// The push goes to a bare repo inside the sandbox (no network), so approving it is harmless in dev.
+const GIT_TASK = `In the sandbox:
+1. Create a bare repository: git init --bare /workspace/origin.git
+2. Create a repository at /workspace/app with a README.md containing one line about this demo, and commit it.
+3. Add /workspace/origin.git as the remote "origin" of /workspace/app.
+4. Push branch main of /workspace/app to origin using the git_push tool.
+5. If the push ran, show the pushed commit with: git -C /workspace/origin.git log --oneline
+Reply with what was pushed, or why it was not.`;
+
+const PRESETS: Record<string, string> = { git: GIT_TASK };
+
 const { values: args } = parseArgs({
   options: { task: { type: "string" }, key: { type: "string" } },
 });
@@ -29,7 +41,7 @@ async function main(): Promise<number> {
   const req = parseRunRequest({
     source: "api",
     userId: "local-dev",
-    task: args.task ?? DEFAULT_TASK,
+    task: args.task ? (PRESETS[args.task] ?? args.task) : DEFAULT_TASK,
     idempotencyKey: args.key ?? randomUUID().slice(0, 8),
   });
   const workflowId = runWorkflowId(req.idempotencyKey);
@@ -39,7 +51,13 @@ async function main(): Promise<number> {
   const sub = new Redis(process.env.REDIS_URL || "redis://localhost:6379");
   const log = consoleLogger();
   await sub.subscribe(runChannel(workflowId));
-  sub.on("message", (_channel, raw) => log(JSON.parse(raw) as RunEvent));
+  sub.on("message", (_channel, raw) => {
+    const event = JSON.parse(raw) as RunEvent;
+    log(event);
+    if (event.type === "approval_needed") {
+      console.log(`    waiting for you: pnpm approve-run ${workflowId} yes   (or no)`);
+    }
+  });
 
   const connection = await Connection.connect({ address: process.env.TEMPORAL_ADDRESS || "localhost:7233" });
   const client = new Client({ connection });

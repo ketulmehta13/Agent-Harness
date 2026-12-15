@@ -17,8 +17,8 @@ export interface Tool<I> {
   description: string;
   schema: z.ZodType<I>;
   /**
-   * safe: read-only. review: changes sandbox state. irreversible: needs an approval
-   * signal before running (enforced from Phase 4; no irreversible tools exist yet).
+   * safe: read-only. review: changes sandbox state. irreversible: needs a human approval
+   * before running (see core/authorize.ts).
    */
   risk: Risk;
   // Method syntax (not an arrow property) on purpose: method params are bivariant,

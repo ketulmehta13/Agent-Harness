@@ -1,10 +1,21 @@
 import { Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import type { RunRequest } from "@harness/shared";
+import type { ToolPolicy } from "../core/authorize.js";
+import { defaultTools } from "../tools/registry.js";
 import { forgetSandbox, sandboxFor } from "./context.js";
 
-/** Creates (or, on retry/duplicate, finds) the Run row. Keyed on idempotencyKey, so it's safe to run twice. */
-export async function startRun(input: { runId: string; req: RunRequest }): Promise<void> {
+/** Settings the workflow needs but can't read itself (no env access in workflow code). */
+export type RunConfig = { approvalTimeoutMs: number; policy: ToolPolicy };
+
+const DEFAULT_APPROVAL_TIMEOUT_MINUTES = 15;
+
+/**
+ * Creates (or, on retry/duplicate, finds) the Run row. Keyed on idempotencyKey, so it's safe to run twice.
+ * Returns the run's config. Its result is recorded in workflow history, so a replay sees the same values
+ * even if .env changed since: that keeps the workflow deterministic.
+ */
+export async function startRun(input: { runId: string; req: RunRequest }): Promise<RunConfig> {
   const { runId, req } = input;
   await prisma.run.upsert({
     where: { idempotencyKey: req.idempotencyKey },
@@ -19,6 +30,19 @@ export async function startRun(input: { runId: string; req: RunRequest }): Promi
     },
     update: { status: "RUNNING" },
   });
+  return runConfigFromEnv();
+}
+
+export function runConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RunConfig {
+  const minutes = Number(env.APPROVAL_TIMEOUT_MINUTES || DEFAULT_APPROVAL_TIMEOUT_MINUTES);
+  if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("APPROVAL_TIMEOUT_MINUTES must be a positive number");
+  return {
+    approvalTimeoutMs: Math.round(minutes * 60_000),
+    policy: {
+      risks: Object.fromEntries(defaultTools.map((t) => [t.name, t.risk])),
+      blocked: (env.BLOCKED_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    },
+  };
 }
 
 export type SaveStepInput = {

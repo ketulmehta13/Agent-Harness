@@ -1,11 +1,12 @@
 import type { ToolSchema } from "@harness/shared";
 import { z } from "zod";
 import { bashTool } from "./bash.js";
+import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
 import { writeFileTool } from "./write-file.js";
 import type { AnyTool } from "./types.js";
 
-export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool] as AnyTool[];
+export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitPushTool] as AnyTool[];
 
 /** zod -> JSON Schema for the model. zod stays the source of truth; inputs are re-validated with it. */
 export function toToolSchema(tool: AnyTool): ToolSchema {

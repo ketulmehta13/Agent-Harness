@@ -13,11 +13,12 @@ describe("tool registry", () => {
     }
   });
 
-  it("has the three Phase 1 tools with risk levels", () => {
+  it("has the default tools with risk levels", () => {
     expect(defaultTools.map((t) => [t.name, t.risk])).toEqual([
       ["bash", "review"],
       ["read_file", "safe"],
       ["write_file", "review"],
+      ["git_push", "irreversible"],
     ]);
   });
 

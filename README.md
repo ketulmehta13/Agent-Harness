@@ -39,6 +39,7 @@ Requires Node 22+, pnpm, Docker, and the [Temporal CLI](https://docs.temporal.io
 cp .env.example .env          # then fill in your keys
 docker compose up -d --wait   # Postgres (port 55432) + Redis
 pnpm install
+pnpm sandbox:build              # local sandbox image (python + git)
 pnpm db:migrate
 pnpm typecheck
 
@@ -54,7 +55,7 @@ pnpm start-run
 - [x] Phase 1: bare agent loop (`pnpm demo:loop`)
 - [x] Phase 2: E2B sandbox (`pnpm demo:e2b`)
 - [x] Phase 3: durable loop with Temporal (`pnpm worker` + `pnpm start-run`)
-- [ ] Phase 4: human in the loop
+- [x] Phase 4: human in the loop (`pnpm start-run --task git` + `pnpm approve-run <runId> yes|no`)
 - [ ] Phase 5: triggers and API
 - [ ] Phase 6: context engineering
 - [ ] Phase 7: memory and helpers

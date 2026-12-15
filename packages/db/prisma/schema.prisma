@@ -24,6 +24,14 @@ enum RunSource {
   api
 }
 
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  TIMED_OUT
+  CANCELLED
+}
+
 enum StepKind {
   llm
   tool
@@ -48,6 +56,7 @@ model Run {
   updatedAt      DateTime  @updatedAt
   finishedAt     DateTime?
   steps          Step[]
+  approvals      Approval[]
 
   @@index([userId, createdAt])
   @@index([status])
@@ -67,4 +76,21 @@ model Step {
 
   // One row per (run, step): lets saveStep upsert, so an activity retry never duplicates.
   @@unique([runId, index])
+}
+
+// One human decision on an irreversible tool call. Audit trail: who asked for what, and the outcome.
+model Approval {
+  id        String         @id @default(cuid())
+  runId     String
+  run       Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  /** The Step index the tool call would occupy; (runId, stepIndex) makes requestApproval idempotent. */
+  stepIndex Int
+  tool      String
+  input     Json?
+  status    ApprovalStatus @default(PENDING)
+  createdAt DateTime       @default(now())
+  decidedAt DateTime?
+
+  @@unique([runId, stepIndex])
+  @@index([status])
 }

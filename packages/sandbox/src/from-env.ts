@@ -1,5 +1,5 @@
 import { E2BSandbox } from "./e2b.js";
-import { LocalDockerSandbox } from "./local-docker.js";
+import { HARNESS_IMAGE, imageExists, LocalDockerSandbox } from "./local-docker.js";
 import type { AgentSandbox } from "./sandbox.js";
 
 export type SandboxKind = "local" | "e2b";
@@ -16,7 +16,12 @@ export type SandboxFromEnvOptions = {
 export async function sandboxFromEnv(opts: SandboxFromEnvOptions = {}): Promise<AgentSandbox> {
   const env = opts.env ?? process.env;
   const kind = env.SANDBOX || "local";
-  if (kind === "local") return LocalDockerSandbox.create(opts.runId ? { name: `harness-${opts.runId}` } : {});
+  if (kind === "local") {
+    return LocalDockerSandbox.create({
+      ...(opts.runId ? { name: `harness-${opts.runId}` } : {}),
+      image: await localImage(env),
+    });
+  }
   if (kind === "e2b") {
     if (!env.E2B_API_KEY) throw new Error("SANDBOX=e2b but E2B_API_KEY is empty. Add it to .env.");
     return E2BSandbox.create({
@@ -36,4 +41,16 @@ export async function connectSandboxFromEnv(
   if (kind === "local") return LocalDockerSandbox.connect(sandboxId);
   if (kind === "e2b") return E2BSandbox.connect(sandboxId, opts.allowOut ?? []);
   throw new Error(`Unknown SANDBOX "${kind}". Use "local" or "e2b".`);
+}
+
+let warned = false;
+/** SANDBOX_IMAGE, else the harness image (has git), else plain python:3.12-slim with a one-time warning. */
+async function localImage(env: NodeJS.ProcessEnv): Promise<string> {
+  if (env.SANDBOX_IMAGE) return env.SANDBOX_IMAGE;
+  if (await imageExists(HARNESS_IMAGE)) return HARNESS_IMAGE;
+  if (!warned) {
+    warned = true;
+    console.warn(`[sandbox] ${HARNESS_IMAGE} not found; using python:3.12-slim (no git). Build it: pnpm sandbox:build`);
+  }
+  return "python:3.12-slim";
 }

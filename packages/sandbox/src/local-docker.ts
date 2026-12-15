@@ -18,6 +18,9 @@ export type LocalDockerOptions = {
 };
 
 const DEFAULT_TIMEOUT_MS = 60_000;
+const BASE_IMAGE = "python:3.12-slim";
+/** python:3.12-slim + git, from packages/sandbox/docker/Dockerfile (pnpm sandbox:build). */
+export const HARNESS_IMAGE = "harness-sandbox:latest";
 const WORKDIR = "/workspace";
 
 /**
@@ -26,11 +29,15 @@ const WORKDIR = "/workspace";
  * with a microVM (E2B), which is why prod uses E2B.
  */
 export class LocalDockerSandbox implements AgentSandbox {
-  private constructor(readonly id: string) {}
+  private constructor(
+    readonly id: string,
+    private readonly image: string,
+  ) {}
 
   static async create(opts: LocalDockerOptions = {}): Promise<LocalDockerSandbox> {
     const name = opts.name ?? `harness-${randomUUID().slice(0, 12)}`;
-    if (opts.name && (await isRunning(name))) return new LocalDockerSandbox(name);
+    const image = opts.image ?? BASE_IMAGE;
+    if (opts.name && (await isRunning(name))) return new LocalDockerSandbox(name, await imageOf(name));
     const envArgs = Object.entries(opts.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
     await dockerOrThrow([
       "run", "-d", "--rm",
@@ -44,21 +51,22 @@ export class LocalDockerSandbox implements AgentSandbox {
       "--cap-drop", "ALL",
       "-w", WORKDIR,
       ...envArgs,
-      opts.image ?? "python:3.12-slim",
+      image,
       // Keep the container alive; commands come in via `docker exec`.
       "sleep", "infinity",
     ]);
-    return new LocalDockerSandbox(name);
+    return new LocalDockerSandbox(name, image);
   }
 
   /** Reattach by id (container name), e.g. after a worker restart. Fails if the container is gone. */
   static async connect(id: string): Promise<LocalDockerSandbox> {
     if (!(await isRunning(id))) throw new Error(`Sandbox container ${id} is not running`);
-    return new LocalDockerSandbox(id);
+    return new LocalDockerSandbox(id, await imageOf(id));
   }
 
   describe(): string {
-    return `Debian Linux container with Python 3.12 and pip. Working directory ${WORKDIR}. There is no network access.`;
+    const tools = this.image === HARNESS_IMAGE ? "Python 3.12, pip and git" : "Python 3.12 and pip";
+    return `Debian Linux container with ${tools}. Working directory ${WORKDIR}. There is no network access.`;
   }
 
   async exec(cmd: string, o: ExecOptions = {}): Promise<ExecResult> {
@@ -106,6 +114,16 @@ export class LocalDockerSandbox implements AgentSandbox {
 async function isRunning(name: string): Promise<boolean> {
   const r = await docker(["inspect", "-f", "{{.State.Running}}", name]);
   return r.exitCode === 0 && r.stdout.trim() === "true";
+}
+
+async function imageOf(name: string): Promise<string> {
+  const r = await docker(["inspect", "-f", "{{.Config.Image}}", name]);
+  return r.stdout.trim();
+}
+
+/** True when a local image with this tag exists (no pull). */
+export async function imageExists(image: string): Promise<boolean> {
+  return (await docker(["image", "inspect", image])).exitCode === 0;
 }
 
 /** True when the docker CLI can reach a daemon. Used to skip integration tests. */
