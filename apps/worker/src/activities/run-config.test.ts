@@ -6,7 +6,7 @@ const agent = { systemPrompt: "  Be brief.  ", model: "m-1", tools: ["bash", "re
 describe("runConfig", () => {
   it("without an agent: every tool, default steps, env allowlist (no override)", () => {
     const c = runConfig(null, { APPROVAL_TIMEOUT_MINUTES: "2", BLOCKED_TOOLS: "git_push" });
-    expect(c.tools).toEqual(["bash", "read_file", "write_file", "git_push", "get_tool_details"]);
+    expect(c.tools).toEqual(["bash", "read_file", "write_file", "git_push", "get_tool_details", "memory_search", "scratchpad", "read_skill", "spawn_helper"]);
     expect(c.policy.risks.get_tool_details).toBe("safe");
     expect(c.policy.blocked).toEqual(["git_push"]);
     expect(c.maxSteps).toBe(30);
@@ -17,14 +17,14 @@ describe("runConfig", () => {
 
   it("with an agent: its tools only (others blocked), model, trimmed instructions, steps, allowlist", () => {
     const c = runConfig(agent, {});
-    expect(c.tools).toEqual(["bash", "read_file", "get_tool_details"]);
+    expect(c.tools.slice(0, 3)).toEqual(["bash", "read_file", "get_tool_details"]);
     expect(c.policy.blocked.sort()).toEqual(["git_push", "write_file"]);
     expect(c).toMatchObject({ model: "m-1", instructions: "Be brief.", maxSteps: 5, allowOut: ["pypi.org"] });
   });
 
   it("an agent with no tools listed gets them all; an empty allowlist means no network", () => {
     const c = runConfig({ ...agent, tools: [], allowOut: [], model: null, systemPrompt: "" }, {});
-    expect(c.tools).toHaveLength(5);
+    expect(c.tools).toHaveLength(9);
     expect(c.allowOut).toEqual([]);
     expect(c).not.toHaveProperty("instructions");
   });

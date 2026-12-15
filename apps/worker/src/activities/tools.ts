@@ -8,6 +8,7 @@ import { llmSetup, redisClient, sandboxFor, withHeartbeat } from "./context.js";
 
 export type RunToolInput = {
   runId: string;
+  userId: string;
   /** Redis channel key for live stdout (see publishEvent). */
   workflowId: string;
   sandboxId: string;
@@ -43,7 +44,7 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
       tools,
       sandbox,
       // Live stdout goes straight to Redis: streaming through workflow history would bloat it.
-      { runId, step, onStdout: (chunk) => publish({ type: "stdout", step, chunk }) },
+      { runId, userId: input.userId, step, onStdout: (chunk) => publish({ type: "stdout", step, chunk }) },
       llmSetup().maxToolOutputChars,
     ),
   );

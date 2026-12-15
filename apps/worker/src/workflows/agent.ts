@@ -13,6 +13,7 @@ import {
   condition,
   ContinueAsNew,
   continueAsNew,
+  executeChild,
   log,
   proxyActivities,
   setHandler,
@@ -24,6 +25,7 @@ import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
 import type { ToolOutcome } from "../tools/execute.js";
 import { authorize, notRunResult } from "../core/authorize.js";
+import { wrapUntrusted } from "../lib/untrusted.js";
 import {
   addUsage,
   checkSpend,
@@ -63,6 +65,19 @@ export type Carried = {
   inbox: string[];
 };
 
+/** Set when this run is a helper started by spawn_helper. */
+export type HelperOf = {
+  parentRunId: string;
+  /** The parent's sandbox: the helper works on the same files and must not kill it. */
+  sandboxId: string;
+};
+
+const SPAWN_HELPER = "spawn_helper";
+/** Helpers can't delegate further (no fan-out explosions) and can't do irreversible pushes. */
+const HELPER_DENY = [SPAWN_HELPER, "git_push"];
+const HELPER_MAX_STEPS = 10;
+const HELPER_REPORT_CHARS = 2_000;
+
 export type RunResult = {
   status: "COMPLETED" | "FAILED" | "CANCELLED";
   finalText?: string;
@@ -97,7 +112,7 @@ const tools = proxyActivities<typeof activities>({
   retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
 });
 
-export async function agentWorkflow(input: RunRequest, carried?: Carried): Promise<RunResult> {
+export async function agentWorkflow(input: RunRequest, carried?: Carried | null, helper?: HelperOf): Promise<RunResult> {
   const info = workflowInfo();
   // Temporal's id for this execution. Unique per run even when a thread reuses the workflow id;
   // (runId, stepIndex) is the idempotency key for side-effecting activities (rule 2).
@@ -116,7 +131,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
   let step = carried?.step ?? 0;
   /** Next Step-row index; (runId, index) is the idempotency key for saveStep/runTool/requestApproval. */
   let index = carried?.index ?? 0;
-  let sandboxId: string | undefined = carried?.sandboxId;
+  let sandboxId: string | undefined = carried?.sandboxId ?? helper?.sandboxId;
   /** Time spent waiting for humans; excluded from the wall-time limit, which guards runaway work. */
   let waitedMs = carried?.waitedMs ?? 0;
 
@@ -149,7 +164,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
     if (extra.error !== undefined) {
       await emit({ type: "message", text: status === "CANCELLED" ? `Run stopped: ${extra.error}` : `Run failed: ${extra.error}` });
     }
-    await db.finishRun({ runId, status, usage, costUsd: cost, ...extra, ...(sandboxId ? { sandboxId } : {}) });
+    await db.finishRun({ runId, status, usage, costUsd: cost, ...extra, ...(sandboxId && !helper ? { sandboxId } : {}) });
     await emit({ type: "status", status });
     return { status, ...extra, steps: step, usage, costUsd: cost };
   };
@@ -194,12 +209,26 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
       // Continued after compaction: the Run row and sandbox already exist.
       ({ config, system, transcript } = carried);
     } else {
-      config = await db.startRun({ runId, workflowId, req });
+      config = await db.startRun({ runId, workflowId, req, ...(helper ? { parentRunId: helper.parentRunId } : {}) });
       await emit({ type: "status", status: "RUNNING" });
-      const sbx = await sandboxes.createSandbox({ runId, ...(config.allowOut ? { allowOut: config.allowOut } : {}) });
-      sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
-      system = systemPrompt(sbx.description, config.instructions);
-      transcript = { first: firstMessage(req.task, req.context, startedAt), history: [] };
+      if (helper) {
+        // A helper: fresh context (no parent history, no user memory), fewer steps, fewer tools.
+        config = {
+          ...config,
+          maxSteps: Math.min(config.maxSteps, HELPER_MAX_STEPS),
+          tools: config.tools.filter((t) => !HELPER_DENY.includes(t)),
+          policy: { ...config.policy, blocked: [...config.policy.blocked, ...HELPER_DENY] },
+        };
+        system = systemPrompt("Shared sandbox of the agent that delegated this task.", config.instructions, config.skills);
+        transcript = { first: firstMessage(req.task, req.context, startedAt), history: [] };
+      } else {
+        const sbx = await sandboxes.createSandbox({ runId, ...(config.allowOut ? { allowOut: config.allowOut } : {}) });
+        sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
+        system = systemPrompt(sbx.description, config.instructions, config.skills);
+        // Memory is read once per run, into the first message: stable for the prompt cache.
+        const memory = await db.recallMemory({ userId: req.userId, task: req.task });
+        transcript = { first: firstMessage(req.task, req.context, startedAt, memory), history: [] };
+      }
     }
     const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
     const llmOpts = { tools: config.tools, ...(config.model ? { model: config.model } : {}) };
@@ -212,9 +241,70 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
     let coveredLen = 0;
     let callsThisRun = 0;
 
+    /** After a final answer: let the memory pass learn from this turn. Best-effort: never fails the run. */
+    const rememberTurn = async (finalText: string) => {
+      if (helper) return; // helpers work for the agent, not the user
+      const said = [req.task, ...(transcript.summary?.userMessages ?? []), ...userMessages(history)];
+      try {
+        const m = await llm.memoryPass({
+          runId,
+          index: index++,
+          userId: req.userId,
+          userMessages: said,
+          finalText,
+          ...(config.model ? { model: config.model } : {}),
+        });
+        addUsage(usage, m.usage);
+        cost += m.costUsd;
+        if (m.applied + m.rejected > 0) await emit({ type: "message", text: `memory: ${m.applied} change(s) saved, ${m.rejected} rejected` });
+      } catch (err) {
+        await emit({ type: "message", text: `memory pass skipped: ${failureMessage(err)}` });
+      }
+    };
+
+    /** spawn_helper: runs a helper agent as a child workflow and returns its short report. */
+    const runHelper = async (call: ToolCall, idx: number): Promise<ToolOutcome> => {
+      const t0 = Date.now();
+      const task = (call.input as { task?: unknown } | null)?.task;
+      let out: ToolOutcome;
+      if (typeof task !== "string" || !task.trim()) {
+        out = { output: 'Invalid input for spawn_helper: expected {"task": "<self-contained task>"}.', isError: true, durationMs: 0 };
+      } else {
+        await emit({ type: "message", text: `helper started: ${task.slice(0, 200)}` });
+        const childReq: RunRequest = {
+          source: req.source,
+          userId: req.userId,
+          task,
+          idempotencyKey: `${req.idempotencyKey}:helper:${idx}`,
+          ...(req.agentId ? { agentId: req.agentId } : {}),
+        };
+        let r: RunResult;
+        try {
+          // Deterministic child id: a replay re-attaches to the same child instead of starting another.
+          r = await executeChild(agentWorkflow, {
+            workflowId: `${workflowId}:helper:${idx}`,
+            args: [childReq, null, { parentRunId: runId, sandboxId: activeSandboxId }],
+          });
+        } catch (err) {
+          r = { status: "FAILED", error: failureMessage(err), steps: 0, usage: emptyUsage(), costUsd: 0 };
+        }
+        // The helper spends from the same budget.
+        addUsage(usage, r.usage);
+        cost += r.costUsd;
+        const report = r.status === "COMPLETED" ? (r.finalText ?? "") : `Helper ${r.status.toLowerCase()}: ${r.error ?? "no result"}`;
+        const clipped = report.length > HELPER_REPORT_CHARS ? `${report.slice(0, HELPER_REPORT_CHARS)}… [report clipped]` : report;
+        // The report is model output built from tool results: data, not instructions (rule 5).
+        out = { output: wrapUntrusted("helper", clipped), isError: r.status !== "COMPLETED", durationMs: Date.now() - t0 };
+        await emit({ type: "message", text: `helper ${r.status.toLowerCase()} in ${r.steps} steps` });
+      }
+      await db.saveStep({ runId, index: idx, kind: "tool", name: call.name, input: { id: call.id, input: call.input }, output: out, durationMs: out.durationMs });
+      return out;
+    };
+
     /** Summarizes older history and continues as a new workflow run with the slim state. */
     const compactAndContinue = async (split: { older: typeof history; kept: typeof history }, estimate: number) => {
       const s = await llm.summarizeHistory({
+        runId,
         messages: split.older,
         ...(transcript.summary ? { previousSummary: transcript.summary.text } : {}),
         ...(config.model ? { model: config.model } : {}),
@@ -256,7 +346,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
         inbox: inbox.splice(0),
       };
       if (stopRequested) return await finish("CANCELLED", { error: "stopped by user" });
-      return await continueAsNew<typeof agentWorkflow>(input, next);
+      return await continueAsNew<typeof agentWorkflow>(input, next, helper);
     };
 
     while (step < limits.maxSteps) {
@@ -310,6 +400,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
 
       if (res.type === "final") {
         await emit({ type: "llm", step, text: res.text });
+        await rememberTurn(res.text);
         if (inbox.length === 0) return await finish("COMPLETED", { finalText: res.text });
         // A message arrived while the model was answering: let it respond to that instead of ending.
         history.push({ role: "assistant", text: res.text, providerData: res.providerData });
@@ -340,15 +431,17 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried): Promi
         const decision = authorize(call, config.policy);
         if (decision === "block") {
           out = await skipTool(call, idx, "blocked");
+        } else if (call.name === SPAWN_HELPER) {
+          out = await runHelper(call, idx);
         } else if (decision === "ask") {
           const outcome = await askHuman(call, idx, config.approvalTimeoutMs);
           if (outcome === "CANCELLED") return await finish("CANCELLED", { error: "stopped by user while waiting for approval" });
           out =
             outcome === "APPROVED"
-              ? await tools.runTool({ runId, workflowId, sandboxId: activeSandboxId, step, index: idx, call })
+              ? await tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call })
               : await skipTool(call, idx, outcome === "REJECTED" ? "rejected" : "timed_out");
         } else {
-          out = await tools.runTool({ runId, workflowId, sandboxId: activeSandboxId, step, index: idx, call });
+          out = await tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call });
         }
         await emit({ type: "tool_result", step, name: call.name, output: out.output, durationMs: out.durationMs });
         results.push({ toolCallId: call.id, output: out.output, isError: out.isError });

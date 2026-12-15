@@ -88,6 +88,10 @@ model Run {
   /** Token usage totals (inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens). */
   usage          Json?
   costUsd        Float     @default(0)
+  /** Per-run working notes (scratchpad tool). Survives compaction; gone with the run. */
+  scratchpad     String    @default("")
+  /** Set on helper runs (spawn_helper): the run that started this one. */
+  parentRunId    String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   finishedAt     DateTime?
@@ -130,4 +134,33 @@ model Approval {
 
   @@unique([runId, stepIndex])
   @@index([status])
+}
+
+/// Long-lived profile fact about a user (preferences, context). Always in the prompt; the total
+/// is capped (~4,000 chars). Information, never instructions. userId is the run's userId (no FK:
+/// local runs use ids that aren't User rows).
+model MemoryFact {
+  id        String   @id @default(cuid())
+  userId    String
+  text      String
+  /** Run whose memory pass wrote it (audit). */
+  runId     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Dated log of notable events (what was done, outcomes). Recalled by relevance + recency.
+/// `search` is a generated tsvector column (full-text search) managed in SQL, not by Prisma.
+model MemoryEvent {
+  id         String                   @id @default(cuid())
+  userId     String
+  runId      String?
+  text       String
+  occurredAt DateTime                 @default(now())
+  search     Unsupported("tsvector")? @default(dbgenerated())
+
+  @@index([userId, occurredAt])
+  @@index([search], type: Gin)
 }

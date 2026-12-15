@@ -136,7 +136,7 @@ export async function runAgentLoop(input: RunLoopInput): Promise<LoopResult> {
           call,
           tools,
           input.sandbox,
-          { runId: input.runId, step, onStdout: (chunk) => emit({ type: "stdout", step, chunk }) },
+          { runId: input.runId, userId: "local", step, onStdout: (chunk) => emit({ type: "stdout", step, chunk }) },
           input.maxToolOutputChars,
         );
         emit({ type: "tool_result", step, name: call.name, output: out.output, durationMs: out.durationMs });

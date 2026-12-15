@@ -3,8 +3,9 @@ import { Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import type { RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
-import { GET_TOOL_DETAILS } from "../tools/get-tool-details.js";
-import { allTools, defaultTools } from "../tools/registry.js";
+import type { SkillInfo } from "../core/memory.js";
+import { listSkills } from "../memory/store.js";
+import { allTools, defaultTools, HARNESS_TOOLS } from "../tools/registry.js";
 import { forgetSandbox, llmSetup, sandboxFor } from "./context.js";
 
 /**
@@ -25,6 +26,8 @@ export type RunConfig = {
   allowOut?: string[];
   /** Prompt size (tokens) that triggers compaction + continueAsNew; absent = never compact. */
   compactAtTokens?: number;
+  /** Skill names + descriptions for the system prompt. */
+  skills?: SkillInfo[];
 };
 
 /** The agent fields startRun applies (a subset of the Agent row, so tests can pass plain objects). */
@@ -39,7 +42,13 @@ export type AgentSettings = {
 const DEFAULT_APPROVAL_TIMEOUT_MINUTES = 15;
 const DEFAULT_MAX_STEPS = 30;
 
-export type StartRunInput = { runId: string; workflowId: string; req: RunRequest };
+export type StartRunInput = {
+  runId: string;
+  workflowId: string;
+  req: RunRequest;
+  /** Set for helper runs (spawn_helper). */
+  parentRunId?: string;
+};
 
 /**
  * Creates (or, on retry/duplicate, finds) the Run row. Keyed on idempotencyKey, so it's safe to run twice.
@@ -65,10 +74,11 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
       status: "RUNNING",
       ...(req.threadId ? { threadId: req.threadId } : {}),
       ...(req.agentId ? { agentId: req.agentId } : {}),
+      ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
     },
     update: { status: "RUNNING" },
   });
-  return { ...runConfig(agent), compactAtTokens: llmSetup().compactAtTokens };
+  return { ...runConfig(agent), compactAtTokens: llmSetup().compactAtTokens, skills: await listSkills() };
 }
 
 export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = process.env): RunConfig {
@@ -76,8 +86,9 @@ export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = 
   if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("APPROVAL_TIMEOUT_MINUTES must be a positive number");
   const all = defaultTools.map((t) => t.name);
   const chosen = agent?.tools.length ? all.filter((n) => agent.tools.includes(n)) : all;
-  // Every run gets get_tool_details: the model sees tool names only and fetches schemas on demand.
-  const tools = [...chosen, GET_TOOL_DETAILS];
+  // Every run gets the harness tools: get_tool_details (the model sees tool names only and fetches
+  // schemas on demand), memory, skills and spawn_helper.
+  const tools = [...chosen, ...HARNESS_TOOLS];
   const envBlocked = (env.BLOCKED_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     approvalTimeoutMs: Math.round(minutes * 60_000),

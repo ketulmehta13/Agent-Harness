@@ -1,6 +1,8 @@
 import type { ToolSchema } from "@harness/shared";
 import { bashTool } from "./bash.js";
 import { makeGetToolDetails } from "./get-tool-details.js";
+import { memorySearchTool, readSkillTool, scratchpadTool } from "./memory-tools.js";
+import { spawnHelperTool } from "./spawn-helper.js";
 import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
 import { toToolSchema, toToolStub } from "./schema.js";
@@ -12,11 +14,17 @@ export { toToolSchema, toToolStub };
 /** Tools an agent can be given (the API validates agent configs against these names). */
 export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitPushTool] as AnyTool[];
 
+/** Harness tools offered to every run (not agent-selectable): memory, skills, delegation. */
+const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool] as AnyTool[];
+
 /** Harness meta-tool, offered to every run: the full schemas behind the name-only tool list. */
-export const getToolDetailsTool = makeGetToolDetails(defaultTools) as AnyTool;
+export const getToolDetailsTool = makeGetToolDetails([...defaultTools, ...memoryTools]) as AnyTool;
+
+/** Every harness tool, by name: runConfig adds these to each run's tool list. */
+export const HARNESS_TOOLS: string[] = [getToolDetailsTool, ...memoryTools].map((t) => t.name);
 
 /** Everything the worker can run, in a fixed order (the order is part of the cached prompt prefix). */
-export const allTools: AnyTool[] = [...defaultTools, getToolDetailsTool];
+export const allTools: AnyTool[] = [...defaultTools, getToolDetailsTool, ...memoryTools];
 
 /**
  * The tool list sent to the model: get_tool_details in full, every other tool as a name-only stub.

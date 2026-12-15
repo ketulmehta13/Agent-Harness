@@ -6,6 +6,8 @@ export type Risk = "safe" | "review" | "irreversible";
 /** Per-call context the loop hands to a tool. */
 export type ToolCtx = {
   runId: string;
+  /** Whose run this is: memory tools read and write this user's memory. */
+  userId: string;
   step: number;
   /** Live stdout chunks, forwarded as `stdout` RunEvents. */
   onStdout?: (chunk: string) => void;

@@ -1,3 +1,4 @@
+import { prisma } from "@harness/db";
 import { costUsd } from "@harness/llm";
 import type { Usage } from "@harness/llm";
 import type { Msg } from "@harness/shared";
@@ -6,6 +7,8 @@ import { llmSetup, withHeartbeat } from "./context.js";
 import { classify } from "./llm.js";
 
 export type SummarizeInput = {
+  /** The run whose scratchpad is carried into the summary. */
+  runId?: string;
   /** The history being compacted. */
   messages: Msg[];
   /** The summary from an earlier compaction, folded into the new one. */
@@ -46,7 +49,10 @@ export async function summarizeHistory(input: SummarizeInput): Promise<Summarize
       }),
     );
     if (res.type !== "final" || !res.text) throw new Error("summarizer returned no text");
-    return { summary: res.text, usage: res.usage, costUsd: costUsd(res.model, res.usage), model: res.model };
+    // The scratchpad is the agent's own notes: carry it verbatim, never paraphrased.
+    const pad = input.runId ? (await prisma.run.findUnique({ where: { id: input.runId }, select: { scratchpad: true } }))?.scratchpad : "";
+    const summary = pad ? `${res.text}\n\nYour scratchpad (verbatim):\n${pad}` : res.text;
+    return { summary, usage: res.usage, costUsd: costUsd(res.model, res.usage), model: res.model };
   } catch (err) {
     throw classify(err);
   }

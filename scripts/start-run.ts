@@ -46,7 +46,21 @@ const LONG_TASK = `Do these steps in order. Make exactly ONE tool call per reply
 9. Run: cat /workspace/stats.py
 Final answer: the number from step 1, whether the tests passed, and the line counts from step 8.`;
 
-const PRESETS: Record<string, string> = { git: GIT_TASK, long: LONG_TASK };
+// Phase 7 demo. memory1 states a preference; memory2 is a separate run that never mentions it, so a
+// signed, bulleted answer proves it came from memory. helper delegates research to a child agent.
+const MEMORY1_TASK = `Please remember this for all future runs: I prefer answers as short bullet points, and always sign them "— K".
+Now: run python3 --version in the sandbox and tell me the version.`;
+const MEMORY2_TASK = "Run: python3 -c \"import sys; print(sys.platform)\" and tell me the platform.";
+const HELPER_TASK = `Use spawn_helper to delegate this research to a helper: "Find out which Python standard-library modules for compression are available in the sandbox (try importing zlib, gzip, bz2, lzma, zipfile, tarfile) and report which import successfully."
+Then give me the helper's findings in your final answer.`;
+
+const PRESETS: Record<string, string> = {
+  git: GIT_TASK,
+  long: LONG_TASK,
+  memory1: MEMORY1_TASK,
+  memory2: MEMORY2_TASK,
+  helper: HELPER_TASK,
+};
 
 const { values: args } = parseArgs({
   options: { task: { type: "string" }, key: { type: "string" } },

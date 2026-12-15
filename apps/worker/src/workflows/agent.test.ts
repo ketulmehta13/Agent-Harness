@@ -34,6 +34,8 @@ type FakeOpts = {
   config?: Partial<RunConfig>;
   /** Runs inside callLLM before it returns reply n (0-based); used to send signals mid-call. */
   onLLM?: (n: number) => Promise<void>;
+  /** What recallMemory returns. */
+  memory?: Awaited<ReturnType<Acts["recallMemory"]>>;
 };
 
 /** Fake activities that record every call. `replies` scripts callLLM (the last one repeats). */
@@ -49,6 +51,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     started: [] as Parameters<Acts["startRun"]>[0][],
     sandboxes: [] as Parameters<Acts["createSandbox"]>[0][],
     summaries: [] as Parameters<Acts["summarizeHistory"]>[0][],
+    memoryPasses: [] as Parameters<Acts["memoryPass"]>[0][],
   };
   let llmCalls = 0;
   const acts: Acts = {
@@ -78,6 +81,11 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     summarizeHistory: async (s) => {
       log.summaries.push(structuredClone(s));
       return { summary: `S${log.summaries.length}`, usage, costUsd: 0.005, model: "fake" };
+    },
+    recallMemory: async () => opts.memory ?? { facts: [], events: [] },
+    memoryPass: async (m) => {
+      log.memoryPasses.push(m);
+      return { applied: 1, rejected: 0, usage, costUsd: 0 };
     },
     saveStep: async (s) => void log.saved.push(s.index),
     runTool: async ({ index, call, sandboxId }) => {
@@ -342,6 +350,46 @@ describe("agentWorkflow", () => {
     }, 60_000);
   });
 
+  describe("memory and helpers", () => {
+    it("puts remembered facts in the first message and runs a memory pass after the answer", async () => {
+      const { acts, log } = fakes([final("• done — K")], {
+        memory: { facts: [{ id: "f1", text: "Prefers bullet points, signed '— K'." }], events: [] },
+      });
+      const { result } = await run(acts, "wf-memory");
+      expect(result.status).toBe("COMPLETED");
+      const first = (log.llmInputs[0]![0] as { content: string }).content;
+      expect(first).toContain("<memory>");
+      expect(first).toContain("Prefers bullet points");
+      expect(log.memoryPasses).toHaveLength(1);
+      expect(log.memoryPasses[0]).toMatchObject({ userId: "u", userMessages: ["do it"], finalText: "• done — K" });
+    }, 60_000);
+
+    it("spawn_helper runs a child agent on the shared sandbox and returns its report", async () => {
+      const { acts, log } = fakes([
+        reply([{ id: "h1", name: "spawn_helper", input: { task: "research the answer" } }]),
+        final("found: 42"), // the helper's own call
+        final("the answer is 42"),
+      ]);
+      const { result } = await run(acts, "wf-helper");
+
+      expect(result).toMatchObject({ status: "COMPLETED", finalText: "the answer is 42" });
+      // Parent + helper each record a run; only the parent created (and finished with) a sandbox.
+      expect(log.started).toHaveLength(2);
+      const parentRunId = log.started[0]!.runId;
+      expect(log.started[1]).toMatchObject({ parentRunId, req: { task: "research the answer", idempotencyKey: "k:helper:1" } });
+      expect(log.sandboxes).toHaveLength(1);
+      expect(log.finished.find((f) => f.runId !== parentRunId)).not.toHaveProperty("sandboxId");
+      // Fresh context: the helper saw only its task; no spawn_helper or git_push offered.
+      expect(log.llmInputs[1]).toHaveLength(1);
+      expect(log.llmCalls[1]!.tools).toEqual(["bash"]);
+      // The report reaches the parent as untrusted data; helper cost counts in the parent's budget.
+      expect(lastToolOutput(log.llmInputs[2]!)).toBe('<untrusted_content source="helper">\nfound: 42\n</untrusted_content>');
+      expect(result.costUsd).toBeCloseTo(0.03);
+      // Helpers don't touch user memory.
+      expect(log.memoryPasses).toHaveLength(1);
+    }, 60_000);
+  });
+
   describe("context compaction", () => {
     it("compacts past the threshold and continues as new without losing progress", async () => {
       let handle: Handle | undefined;
@@ -361,9 +409,9 @@ describe("agentWorkflow", () => {
       expect(log.finished).toHaveLength(1);
       expect(log.finished[0]!.runId).toBe(log.started[0]!.runId);
       expect(log.tools.every((t) => t.sandboxId === "sbx-1")).toBe(true);
-      // Usage and cost carry over: 5 model calls + 2 summaries.
+      // Usage and cost carry over: 5 model calls + 2 summaries + 1 memory pass (100 tokens each).
       expect(result.costUsd).toBeCloseTo(5 * 0.01 + 2 * 0.005);
-      expect(result.usage.inputTokens).toBe(700);
+      expect(result.usage.inputTokens).toBe(800);
       // Step-row indexes keep counting across runs, so (runId, index) never collides.
       // llm0 tool1 llm2 tool3 llm4 tool5 compaction6 | llm7 tool8 compaction9 | llm10
       expect(log.saved).toEqual([0, 2, 4, 6, 7, 9, 10]);

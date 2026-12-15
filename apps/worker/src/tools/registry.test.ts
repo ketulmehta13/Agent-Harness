@@ -38,10 +38,10 @@ describe("tool registry", () => {
   });
 
   it("get_tool_details returns full schemas and names unknown tools", async () => {
-    const out = await getToolDetailsTool.execute({} as AgentSandbox, { names: ["read_file", "nope"] }, { runId: "r", step: 1 });
+    const out = await getToolDetailsTool.execute({} as AgentSandbox, { names: ["read_file", "nope"] }, { runId: "r", userId: "u", step: 1 });
     const [json, note] = out.split("\n\n");
     expect(JSON.parse(json!)).toEqual([toToolSchema(defaultTools[1]!)]);
     expect(note).toMatch(/Unknown tools: nope/);
-    expect(allTools.at(-1)).toBe(getToolDetailsTool);
+    expect(allTools).toContain(getToolDetailsTool);
   });
 });
