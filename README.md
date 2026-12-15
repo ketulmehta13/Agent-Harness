@@ -30,7 +30,6 @@ TypeScript (strict) · pnpm + Turborepo · Temporal · E2B / Docker sandboxes ·
 | `packages/sandbox` | `AgentSandbox` interface + implementations |
 | `packages/llm` | `LLMProvider` interface + Claude provider |
 | `packages/db` | Prisma schema + client |
-| `docs/` | One write-up per build phase |
 
 ## Getting started
 
@@ -47,7 +46,7 @@ pnpm dev
 
 ## Progress
 
-- [x] Phase 0: monorepo setup ([docs/phase-0.md](docs/phase-0.md))
+- [x] Phase 0: monorepo setup
 - [ ] Phase 1: bare agent loop
 - [ ] Phase 2: E2B sandbox
 - [ ] Phase 3: durable loop with Temporal

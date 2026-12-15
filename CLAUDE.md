@@ -4,7 +4,7 @@ Durable, always-on AI agent harness + web dashboard. Agent = model + harness: th
 Owner is a senior full-stack dev (MERN/TS) learning AI infra: explain non-obvious decisions in brief code comments, skip basics.
 
 ## Working agreement
-- One phase at a time. Start of phase: short plan (files to create/change), wait for OK. End of phase: run typecheck, lint, tests; give exact verify commands; write `docs/phase-N.md`; STOP.
+- One phase at a time. Start of phase: short plan (files to create/change), wait for OK. End of phase: run typecheck, lint, tests; give exact verify commands; write the phase doc `phase-N.md` OUTSIDE the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (never a `docs/` folder in the project or on GitHub); commit + push; STOP. Hand over all phase docs at the end of the project.
 - No future-phase features. No agent frameworks (LangChain, LangGraph, ...).
 - Ask before adding any dependency not in the stack below. If an SDK API differs from the spec, say so and propose a fix; don't guess.
 - Small, readable files.
@@ -19,7 +19,7 @@ Version notes: TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 
 ## Layout
 - `apps/worker` Temporal worker (workflows/, activities/, tools/) · `apps/api` Express control plane · `apps/web` Next.js
 - `packages/shared` types + zod schemas · `packages/sandbox` AgentSandbox impls · `packages/llm` LLMProvider impls · `packages/db` Prisma
-- `evals/`, `scripts/`, `docs/`
+- `evals/`, `scripts/`
 - Internal packages export TS source directly (`"exports": {".": "./src/index.ts"}`); run with tsx. Relative imports use `.js` extensions (NodeNext).
 
 ## Non-negotiable harness rules
@@ -40,4 +40,5 @@ Version notes: TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-See `docs/phase-N.md`. Phase 0: [docs/phase-0.md](docs/phase-0.md).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md done).
+Git: no Claude co-author/attribution lines in commits or PRs.
