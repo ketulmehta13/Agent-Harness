@@ -3,8 +3,9 @@ import { Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import type { RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
-import { defaultTools } from "../tools/registry.js";
-import { forgetSandbox, sandboxFor } from "./context.js";
+import { GET_TOOL_DETAILS } from "../tools/get-tool-details.js";
+import { allTools, defaultTools } from "../tools/registry.js";
+import { forgetSandbox, llmSetup, sandboxFor } from "./context.js";
 
 /**
  * Settings the workflow needs but can't read itself (no env or DB access in workflow code).
@@ -22,6 +23,8 @@ export type RunConfig = {
   instructions?: string;
   /** Sandbox egress allowlist; absent = SANDBOX_ALLOW_OUT. */
   allowOut?: string[];
+  /** Prompt size (tokens) that triggers compaction + continueAsNew; absent = never compact. */
+  compactAtTokens?: number;
 };
 
 /** The agent fields startRun applies (a subset of the Agent row, so tests can pass plain objects). */
@@ -65,19 +68,21 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     },
     update: { status: "RUNNING" },
   });
-  return runConfig(agent);
+  return { ...runConfig(agent), compactAtTokens: llmSetup().compactAtTokens };
 }
 
 export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = process.env): RunConfig {
   const minutes = Number(env.APPROVAL_TIMEOUT_MINUTES || DEFAULT_APPROVAL_TIMEOUT_MINUTES);
   if (!Number.isFinite(minutes) || minutes <= 0) throw new Error("APPROVAL_TIMEOUT_MINUTES must be a positive number");
   const all = defaultTools.map((t) => t.name);
-  const tools = agent?.tools.length ? all.filter((n) => agent.tools.includes(n)) : all;
+  const chosen = agent?.tools.length ? all.filter((n) => agent.tools.includes(n)) : all;
+  // Every run gets get_tool_details: the model sees tool names only and fetches schemas on demand.
+  const tools = [...chosen, GET_TOOL_DETAILS];
   const envBlocked = (env.BLOCKED_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     approvalTimeoutMs: Math.round(minutes * 60_000),
     policy: {
-      risks: Object.fromEntries(defaultTools.map((t) => [t.name, t.risk])),
+      risks: Object.fromEntries(allTools.map((t) => [t.name, t.risk])),
       // Tools the agent doesn't have are blocked too: the model isn't offered them, but it could still name one.
       blocked: [...new Set([...envBlocked, ...all.filter((n) => !tools.includes(n))])],
     },

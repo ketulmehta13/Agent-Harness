@@ -2,7 +2,7 @@ import { ApplicationFailure } from "@temporalio/activity";
 import { costUsd, LLMStopError } from "@harness/llm";
 import type { ChatResponse } from "@harness/llm";
 import type { Msg } from "@harness/shared";
-import { defaultTools, toToolSchema } from "../tools/registry.js";
+import { offeredToolSchemas } from "../tools/registry.js";
 import { llmSetup, withHeartbeat } from "./context.js";
 
 export type CallLLMInput = {
@@ -27,8 +27,8 @@ export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
       llm.provider.chat({
         system: input.system,
         messages: input.messages,
-        // Filtered in registry order, so the tool list (the head of the prompt cache) stays stable.
-        tools: defaultTools.filter((t) => input.tools.includes(t.name)).map(toToolSchema),
+        // Names only (plus get_tool_details), in registry order: a small, stable head of the prompt cache.
+        tools: offeredToolSchemas(input.tools),
         model: input.model ?? llm.model,
         ...(llm.effort ? { effort: llm.effort } : {}),
       }),
@@ -40,13 +40,16 @@ export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
 }
 
 /** Retrying a refusal or a 4xx (bad key, request too large) can't succeed, so tell Temporal not to. */
-function classify(err: unknown): unknown {
+export function classify(err: unknown): unknown {
   if (err instanceof LLMStopError) {
     return ApplicationFailure.nonRetryable(`${err.reason}: ${err.message}`, "LLMStopError");
   }
   const message = err instanceof Error ? err.message : String(err);
   const status = (err as { status?: number }).status ?? Number(/LLM API (\d{3})/.exec(message)?.[1]);
-  if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+  // Groq returns 400 "failed_generation" when the model emitted a malformed tool call: the request
+  // was fine and a fresh sample usually parses, so that one 400 is worth retrying.
+  const badSample = status === 400 && /failed_generation|Parsing failed/.test(message);
+  if (status >= 400 && status < 500 && status !== 408 && status !== 429 && !badSample) {
     return ApplicationFailure.nonRetryable(message, "LLMClientError");
   }
   return err;

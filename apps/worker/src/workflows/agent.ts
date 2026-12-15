@@ -4,10 +4,24 @@
 // from the top on a new worker, feeding back the recorded results instead of re-running activities,
 // so execution resumes exactly where it stopped. Signals are recorded in history too, so a replay
 // sees the same approvals, messages and stops at the same points.
-import { ActivityFailure, condition, proxyActivities, setHandler, workflowInfo } from "@temporalio/workflow";
+//
+// Long runs compact: when the prompt grows past a threshold, older steps are summarized and the
+// workflow continues-as-new with slim state (Carried), which keeps both the prompt and Temporal's
+// event history bounded. The run keeps its identity, counters, budget and sandbox across the hop.
+import {
+  ActivityFailure,
+  condition,
+  ContinueAsNew,
+  continueAsNew,
+  log,
+  proxyActivities,
+  setHandler,
+  workflowInfo,
+} from "@temporalio/workflow";
 import type { Usage } from "@harness/llm";
-import type { Msg, RunEvent, RunRequest, ToolCall, ToolResult } from "@harness/shared";
+import type { RunEvent, RunRequest, ToolCall, ToolResult } from "@harness/shared";
 import type * as activities from "../activities/index.js";
+import type { RunConfig } from "../activities/run.js";
 import type { ToolOutcome } from "../tools/execute.js";
 import { authorize, notRunResult } from "../core/authorize.js";
 import {
@@ -19,7 +33,35 @@ import {
   systemPrompt,
   tokensIn,
 } from "../core/agent-core.js";
+import {
+  buildContext,
+  cacheHitRate,
+  estimateTokens,
+  promptTokens,
+  splitForCompaction,
+  stamp,
+  userMessages,
+  type Transcript,
+} from "../core/context.js";
 import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal, type PendingApproval } from "./signals.js";
+
+/** State handed from one workflow run to the next by continueAsNew: everything needed to go on. */
+export type Carried = {
+  /** The first execution's run id: the Run row and the (runId, index) idempotency keys keep using it. */
+  runId: string;
+  startedAt: number;
+  usage: Usage;
+  cost: number;
+  step: number;
+  index: number;
+  waitedMs: number;
+  sandboxId: string;
+  system: string;
+  config: RunConfig;
+  transcript: Transcript;
+  /** Messages that arrived but weren't read yet. */
+  inbox: string[];
+};
 
 export type RunResult = {
   status: "COMPLETED" | "FAILED" | "CANCELLED";
@@ -55,30 +97,31 @@ const tools = proxyActivities<typeof activities>({
   retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
 });
 
-export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
+export async function agentWorkflow(input: RunRequest, carried?: Carried): Promise<RunResult> {
   const info = workflowInfo();
   // Temporal's id for this execution. Unique per run even when a thread reuses the workflow id;
   // (runId, stepIndex) is the idempotency key for side-effecting activities (rule 2).
-  const runId = info.runId;
+  // After continueAsNew, Temporal assigns a new run id; the run keeps its first one.
+  const runId = carried?.runId ?? info.runId;
   // Events go out on the workflow id, so one stream follows a whole thread.
   const workflowId = info.workflowId;
   // A schedule starts every firing with the same args; its workflow id (Temporal appends the
   // firing time) is what makes each firing a distinct run.
   const req: RunRequest = input.source === "cron" ? { ...input, idempotencyKey: workflowId } : input;
   // Date.now() here is Temporal's deterministic workflow clock (replays return the recorded time).
-  const startedAt = Date.now();
+  const startedAt = carried?.startedAt ?? Date.now();
 
-  const usage = emptyUsage();
-  let cost = 0;
-  let step = 0;
+  const usage = carried?.usage ?? emptyUsage();
+  let cost = carried?.cost ?? 0;
+  let step = carried?.step ?? 0;
   /** Next Step-row index; (runId, index) is the idempotency key for saveStep/runTool/requestApproval. */
-  let index = 0;
-  let sandboxId: string | undefined;
+  let index = carried?.index ?? 0;
+  let sandboxId: string | undefined = carried?.sandboxId;
   /** Time spent waiting for humans; excluded from the wall-time limit, which guards runaway work. */
-  let waitedMs = 0;
+  let waitedMs = carried?.waitedMs ?? 0;
 
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
-  const inbox: string[] = [];
+  const inbox: string[] = [...(carried?.inbox ?? [])];
   let stopRequested = false;
   let waiting: { info: PendingApproval; decision?: boolean } | null = null;
   setHandler(messageSignal, (msg) => {
@@ -144,15 +187,77 @@ export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
   };
 
   try {
-    const config = await db.startRun({ runId, workflowId, req });
+    let config: RunConfig;
+    let system: string;
+    let transcript: Transcript;
+    if (carried) {
+      // Continued after compaction: the Run row and sandbox already exist.
+      ({ config, system, transcript } = carried);
+    } else {
+      config = await db.startRun({ runId, workflowId, req });
+      await emit({ type: "status", status: "RUNNING" });
+      const sbx = await sandboxes.createSandbox({ runId, ...(config.allowOut ? { allowOut: config.allowOut } : {}) });
+      sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
+      system = systemPrompt(sbx.description, config.instructions);
+      transcript = { first: firstMessage(req.task, req.context, startedAt), history: [] };
+    }
     const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
-    await emit({ type: "status", status: "RUNNING" });
-
-    const sbx = await sandboxes.createSandbox({ runId, ...(config.allowOut ? { allowOut: config.allowOut } : {}) });
-    sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
-    const system = systemPrompt(sbx.description, config.instructions);
     const llmOpts = { tools: config.tools, ...(config.model ? { model: config.model } : {}) };
-    const messages: Msg[] = [{ role: "user", content: firstMessage(req.task, req.context, startedAt) }];
+    const history = transcript.history; // appended to in place; buildContext reads it each step
+    // Set by createSandbox above, or carried from the previous run.
+    const activeSandboxId = sandboxId!;
+
+    /** Prompt size of the last call, and how much history it covered: the base for the next estimate. */
+    let lastPrompt = 0;
+    let coveredLen = 0;
+    let callsThisRun = 0;
+
+    /** Summarizes older history and continues as a new workflow run with the slim state. */
+    const compactAndContinue = async (split: { older: typeof history; kept: typeof history }, estimate: number) => {
+      const s = await llm.summarizeHistory({
+        messages: split.older,
+        ...(transcript.summary ? { previousSummary: transcript.summary.text } : {}),
+        ...(config.model ? { model: config.model } : {}),
+      });
+      addUsage(usage, s.usage);
+      cost += s.costUsd;
+      const count = (transcript.summary?.count ?? 0) + 1;
+      await db.saveStep({
+        runId,
+        index: index++,
+        kind: "llm",
+        name: `compaction:${s.model}`,
+        input: { compaction: count, compactedMessages: split.older.length, promptTokensEstimate: estimate },
+        output: { summary: s.summary },
+      });
+      await emit({ type: "message", text: `context compacted (#${count}): ${split.older.length} older messages summarized at ~${estimate} prompt tokens` });
+      const next: Carried = {
+        runId,
+        startedAt,
+        usage,
+        cost,
+        step,
+        index,
+        waitedMs,
+        sandboxId: activeSandboxId,
+        system,
+        config,
+        transcript: {
+          first: transcript.first,
+          summary: {
+            text: s.summary,
+            userMessages: [...(transcript.summary?.userMessages ?? []), ...userMessages(split.older)],
+            atMs: Date.now(),
+            count,
+          },
+          history: split.kept,
+        },
+        // Signals that arrived during the summary call: carried, not lost.
+        inbox: inbox.splice(0),
+      };
+      if (stopRequested) return await finish("CANCELLED", { error: "stopped by user" });
+      return await continueAsNew<typeof agentWorkflow>(input, next);
+    };
 
     while (step < limits.maxSteps) {
       if (stopRequested) return await finish("CANCELLED", { error: "stopped by user" });
@@ -162,14 +267,31 @@ export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
       if (inbox.length > 0) {
         // Appended, never inserted earlier: history stays append-only for the prompt cache (rule 9).
         const text = inbox.splice(0).join("\n\n");
-        messages.push({ role: "user", content: `Message from the user while you were working:\n${text}` });
+        history.push({ role: "user", content: stamp(`Message from the user while you were working:\n${text}`, Date.now()) });
         await emit({ type: "message", text: `user: ${text}` });
+      }
+
+      // Compaction check: last call's real prompt size + a rough count of what was appended since.
+      if (config.compactAtTokens && lastPrompt > 0) {
+        const estimate = lastPrompt + estimateTokens(history.slice(coveredLen));
+        // Temporal also suggests continueAsNew when the event history itself gets large.
+        if (estimate > config.compactAtTokens || workflowInfo().continueAsNewSuggested) {
+          const split = splitForCompaction(history);
+          if (split) return await compactAndContinue(split, estimate);
+        }
       }
       step++;
 
-      const res = await llm.callLLM({ system, messages, ...llmOpts });
+      const res = await llm.callLLM({ system, messages: buildContext(transcript), ...llmOpts });
       addUsage(usage, res.usage);
       cost += res.costUsd;
+      lastPrompt = promptTokens(res.usage);
+      coveredLen = history.length;
+      // The first call of a workflow run may legitimately miss (new run, new summary); later ones
+      // share a growing prefix with the previous call and should hit, unless something broke it.
+      if (callsThisRun++ > 0 && res.usage.cacheReadTokens === 0) {
+        log.warn("prompt cache miss", { runId, step, promptTokens: lastPrompt, model: res.model });
+      }
       await db.saveStep({
         runId,
         index: index++,
@@ -178,13 +300,19 @@ export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
         input: { step },
         output: res.type === "final" ? { text: res.text } : { text: res.text ?? null, calls: res.calls },
       });
-      await emit({ type: "usage", tokensIn: tokensIn(usage), tokensOut: usage.outputTokens, costUsd: cost });
+      await emit({
+        type: "usage",
+        tokensIn: tokensIn(usage),
+        tokensOut: usage.outputTokens,
+        costUsd: cost,
+        cacheHitRate: Math.round(cacheHitRate(usage) * 1000) / 1000,
+      });
 
       if (res.type === "final") {
         await emit({ type: "llm", step, text: res.text });
         if (inbox.length === 0) return await finish("COMPLETED", { finalText: res.text });
         // A message arrived while the model was answering: let it respond to that instead of ending.
-        messages.push({ role: "assistant", text: res.text, providerData: res.providerData });
+        history.push({ role: "assistant", text: res.text, providerData: res.providerData });
         continue;
       }
 
@@ -194,7 +322,7 @@ export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
         ...(res.text ? { text: res.text } : {}),
         toolCalls: res.calls.map((c) => ({ name: c.name, input: c.input })),
       });
-      messages.push({
+      history.push({
         role: "assistant",
         ...(res.text ? { text: res.text } : {}),
         toolCalls: res.calls,
@@ -217,18 +345,20 @@ export async function agentWorkflow(input: RunRequest): Promise<RunResult> {
           if (outcome === "CANCELLED") return await finish("CANCELLED", { error: "stopped by user while waiting for approval" });
           out =
             outcome === "APPROVED"
-              ? await tools.runTool({ runId, workflowId, sandboxId, step, index: idx, call })
+              ? await tools.runTool({ runId, workflowId, sandboxId: activeSandboxId, step, index: idx, call })
               : await skipTool(call, idx, outcome === "REJECTED" ? "rejected" : "timed_out");
         } else {
-          out = await tools.runTool({ runId, workflowId, sandboxId, step, index: idx, call });
+          out = await tools.runTool({ runId, workflowId, sandboxId: activeSandboxId, step, index: idx, call });
         }
         await emit({ type: "tool_result", step, name: call.name, output: out.output, durationMs: out.durationMs });
         results.push({ toolCallId: call.id, output: out.output, isError: out.isError });
       }
-      messages.push({ role: "tool", results });
+      history.push({ role: "tool", results });
     }
     return await finish("FAILED", { error: `step limit (${limits.maxSteps}) reached without a final answer` });
   } catch (err) {
+    // continueAsNew works by throwing; it is the hand-off to the next run, not a failure.
+    if (err instanceof ContinueAsNew) throw err;
     return await finish("FAILED", { error: failureMessage(err) });
   }
 }

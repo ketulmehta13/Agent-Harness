@@ -4,4 +4,5 @@ export { publishEvent } from "./events.js";
 export { callLLM } from "./llm.js";
 export { finishRun, saveStep, startRun } from "./run.js";
 export { createSandbox } from "./sandbox.js";
+export { summarizeHistory } from "./summarize.js";
 export { runTool } from "./tools.js";

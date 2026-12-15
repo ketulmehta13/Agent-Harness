@@ -1,5 +1,6 @@
 import {
   type Client,
+  type WorkflowHandle,
   ScheduleNotFoundError,
   ScheduleOverlapPolicy,
   WorkflowExecutionAlreadyStartedError,
@@ -11,13 +12,43 @@ import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal } from 
 import type { agentWorkflow, UserMessage } from "@harness/worker";
 import { InvalidScheduleError, type RunControl, type ScheduleInfo } from "./control.js";
 
+type AgentHandle = WorkflowHandle<typeof agentWorkflow>;
+
 /** Memo stored on each schedule: who owns it and what it does (Temporal returns it on list/describe). */
 type ScheduleMemo = { userId: string; task: string; agentId?: string; cron?: string; intervalSeconds?: number };
 
 export function temporalControl(client: Client): RunControl {
-  // A handle bound to one execution: signals to a finished run fail instead of reaching a newer
-  // run of the same thread.
-  const handle = (workflowId: string, runId: string) => client.workflow.getHandle<typeof agentWorkflow>(workflowId, runId);
+  // A run can span several workflow executions (continueAsNew after compaction), all sharing the
+  // workflow id; our run id is the first one's. Signals and queries must reach the chain's current
+  // execution, but never a newer run of the same thread (a different chain). Temporal's handle
+  // option `firstExecutionRunId` doesn't apply to signals or queries, so check the chain ourselves.
+  const firstRunId = async (workflowId: string, runId?: string) => {
+    const d = await client.workflow.getHandle(workflowId, runId).describe();
+    return d.raw.workflowExecutionInfo?.firstRunId || d.runId;
+  };
+  const current = async (workflowId: string, runId: string) => {
+    try {
+      const d = await client.workflow.getHandle(workflowId).describe();
+      const firstRunId = d.raw.workflowExecutionInfo?.firstRunId || d.runId;
+      if (firstRunId !== runId || d.status.name !== "RUNNING") return null;
+      return client.workflow.getHandle<typeof agentWorkflow>(workflowId, d.runId);
+    } catch (err) {
+      if (err instanceof WorkflowNotFoundError) return null;
+      throw err;
+    }
+  };
+  /** Runs `fn` on the current execution; once more if it continued-as-new in between. */
+  const onCurrent = async <T>(workflowId: string, runId: string, fn: (h: AgentHandle) => Promise<T>): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+      const h = await current(workflowId, runId);
+      if (!h) throw new WorkflowNotFoundError("run is not active", workflowId, runId);
+      try {
+        return await fn(h);
+      } catch (err) {
+        if (!(err instanceof WorkflowNotFoundError) || attempt > 0) throw err;
+      }
+    }
+  };
 
   return {
     async start(req, { workflowId, thread }) {
@@ -32,28 +63,22 @@ export function temporalControl(client: Client): RunControl {
           // A finished one-off run must not start again for the same key; a thread may.
           workflowIdReusePolicy: thread ? WorkflowIdReusePolicy.ALLOW_DUPLICATE : WorkflowIdReusePolicy.REJECT_DUPLICATE,
         });
-        return { runId: h.signaledRunId };
+        // A message to a running thread may land on a continued execution: report the run's own
+        // (first) id, which is the Run row's id.
+        return { runId: await firstRunId(workflowId, h.signaledRunId) };
       } catch (err) {
         if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
         // Duplicate request for a run that already finished: answer with that run.
-        const d = await client.workflow.getHandle(workflowId).describe();
-        return { runId: d.runId };
+        return { runId: await firstRunId(workflowId) };
       }
     },
 
-    async isActive(workflowId, runId) {
-      try {
-        return (await handle(workflowId, runId).describe()).status.name === "RUNNING";
-      } catch (err) {
-        if (err instanceof WorkflowNotFoundError) return false;
-        throw err;
-      }
-    },
+    isActive: async (workflowId, runId) => (await current(workflowId, runId)) !== null,
 
-    message: (workflowId, runId, text) => handle(workflowId, runId).signal(messageSignal, { text }),
-    pendingApproval: (workflowId, runId) => handle(workflowId, runId).query(pendingApprovalQuery),
-    answerApproval: (workflowId, runId, approved) => handle(workflowId, runId).signal(approvalSignal, approved),
-    stop: (workflowId, runId) => handle(workflowId, runId).signal(stopSignal),
+    message: (workflowId, runId, text) => onCurrent(workflowId, runId, (h) => h.signal(messageSignal, { text })),
+    pendingApproval: (workflowId, runId) => onCurrent(workflowId, runId, (h) => h.query(pendingApprovalQuery)),
+    answerApproval: (workflowId, runId, approved) => onCurrent(workflowId, runId, (h) => h.signal(approvalSignal, approved)),
+    stop: (workflowId, runId) => onCurrent(workflowId, runId, (h) => h.signal(stopSignal)),
 
     async createSchedule(s) {
       const memo: ScheduleMemo = {

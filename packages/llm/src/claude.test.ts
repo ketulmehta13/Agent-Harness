@@ -33,7 +33,11 @@ const baseReq: ChatRequest = {
   system: "sys",
   model: "claude-opus-5-5",
   effort: "high",
-  tools: [{ name: "bash", description: "run", inputSchema: { type: "object", properties: {} } }],
+  tools: [
+    { name: "bash", description: "run", inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+    // A name-only stub: open schema, so it can't be strict.
+    { name: "read_file", description: "read", inputSchema: { type: "object" } },
+  ],
   messages: [{ role: "user", content: "hi" }],
 };
 
@@ -44,12 +48,20 @@ describe("ClaudeProvider", () => {
     const p = calls[0]!;
     expect(p.system).toEqual([{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }]);
     expect(p.tools?.[0]).toMatchObject({ name: "bash", strict: true });
+    expect(p.tools?.[1]).toMatchObject({ name: "read_file", strict: false });
     expect(p.tool_choice).toEqual({ type: "auto" });
     expect(p.output_config).toEqual({ effort: "high" });
     expect(p.betas).toEqual(["server-side-fallback-2026-07-01"]);
     expect(p.fallbacks).toBe("default");
     expect(p.max_tokens).toBe(16_000);
     expect(p).not.toHaveProperty("thinking");
+  });
+
+  it("omits tools and tool_choice on a tool-less call", async () => {
+    const { client, calls } = fakeClient({ content: [{ type: "text", text: "summary", citations: null }] as never });
+    await new ClaudeProvider(client).chat({ ...baseReq, tools: [] });
+    expect(calls[0]).not.toHaveProperty("tools");
+    expect(calls[0]).not.toHaveProperty("tool_choice");
   });
 
   it("omits fallbacks when disabled", async () => {

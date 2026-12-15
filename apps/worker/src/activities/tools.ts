@@ -3,7 +3,7 @@ import { runChannel } from "@harness/shared";
 import type { RunEvent, ToolCall } from "@harness/shared";
 import { executeToolCall } from "../tools/execute.js";
 import type { ToolOutcome } from "../tools/execute.js";
-import { defaultTools, toolMap } from "../tools/registry.js";
+import { allTools, toolMap } from "../tools/registry.js";
 import { llmSetup, redisClient, sandboxFor, withHeartbeat } from "./context.js";
 
 export type RunToolInput = {
@@ -18,7 +18,7 @@ export type RunToolInput = {
   call: ToolCall;
 };
 
-const tools = toolMap(defaultTools);
+const tools = toolMap(allTools);
 
 /**
  * Runs one tool call in the run's sandbox, at most once per (runId, index) as far as we can tell:

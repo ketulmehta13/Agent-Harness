@@ -1,17 +1,31 @@
 import type { ToolSchema } from "@harness/shared";
-import { z } from "zod";
 import { bashTool } from "./bash.js";
+import { makeGetToolDetails } from "./get-tool-details.js";
 import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
-import { writeFileTool } from "./write-file.js";
+import { toToolSchema, toToolStub } from "./schema.js";
 import type { AnyTool } from "./types.js";
+import { writeFileTool } from "./write-file.js";
 
+export { toToolSchema, toToolStub };
+
+/** Tools an agent can be given (the API validates agent configs against these names). */
 export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitPushTool] as AnyTool[];
 
-/** zod -> JSON Schema for the model. zod stays the source of truth; inputs are re-validated with it. */
-export function toToolSchema(tool: AnyTool): ToolSchema {
-  const { $schema: _ignored, ...inputSchema } = z.toJSONSchema(tool.schema) as Record<string, unknown>;
-  return { name: tool.name, description: tool.description, inputSchema };
+/** Harness meta-tool, offered to every run: the full schemas behind the name-only tool list. */
+export const getToolDetailsTool = makeGetToolDetails(defaultTools) as AnyTool;
+
+/** Everything the worker can run, in a fixed order (the order is part of the cached prompt prefix). */
+export const allTools: AnyTool[] = [...defaultTools, getToolDetailsTool];
+
+/**
+ * The tool list sent to the model: get_tool_details in full, every other tool as a name-only stub.
+ * Filtered in registry order, so the list (the head of the prompt cache) is stable for a given set.
+ */
+export function offeredToolSchemas(names: string[]): ToolSchema[] {
+  return allTools
+    .filter((t) => names.includes(t.name))
+    .map((t) => (t === getToolDetailsTool ? toToolSchema(t) : toToolStub(t)));
 }
 
 export function toolMap(tools: AnyTool[]): Map<string, AnyTool> {

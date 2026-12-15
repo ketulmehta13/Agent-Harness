@@ -48,6 +48,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     llmCalls: [] as Omit<Parameters<Acts["callLLM"]>[0], "messages">[],
     started: [] as Parameters<Acts["startRun"]>[0][],
     sandboxes: [] as Parameters<Acts["createSandbox"]>[0][],
+    summaries: [] as Parameters<Acts["summarizeHistory"]>[0][],
   };
   let llmCalls = 0;
   const acts: Acts = {
@@ -73,6 +74,10 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
       const r = replies[Math.min(n, replies.length - 1)]!;
       if (r instanceof Error) throw r;
       return r;
+    },
+    summarizeHistory: async (s) => {
+      log.summaries.push(structuredClone(s));
+      return { summary: `S${log.summaries.length}`, usage, costUsd: 0.005, model: "fake" };
     },
     saveStep: async (s) => void log.saved.push(s.index),
     runTool: async ({ index, call, sandboxId }) => {
@@ -334,6 +339,63 @@ describe("agentWorkflow", () => {
         env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [cronReq] }),
       );
       expect(log.started[0]!.req.idempotencyKey).toBe("sched-s1-2026-12-15T10:00:00Z");
+    }, 60_000);
+  });
+
+  describe("context compaction", () => {
+    it("compacts past the threshold and continues as new without losing progress", async () => {
+      let handle: Handle | undefined;
+      const { acts, log } = fakes([toolReply(1), toolReply(2), toolReply(3), toolReply(4), final("all done")], {
+        // Each fake call reports a 100-token prompt; a tool step adds ~25, so this crosses after each step.
+        config: { compactAtTokens: 110 },
+        onLLM: async (n) => {
+          if (n === 0) await handle!.signal(messageSignal, { text: "keep this verbatim" });
+        },
+      });
+      const { result } = await run(acts, "wf-compact", async (h) => void (handle = h));
+
+      expect(result).toMatchObject({ status: "COMPLETED", finalText: "all done", steps: 5 });
+      // Run identity, sandbox and budget survive the hop: one startRun, one sandbox, one finish.
+      expect(log.started).toHaveLength(1);
+      expect(log.sandboxes).toHaveLength(1);
+      expect(log.finished).toHaveLength(1);
+      expect(log.finished[0]!.runId).toBe(log.started[0]!.runId);
+      expect(log.tools.every((t) => t.sandboxId === "sbx-1")).toBe(true);
+      // Usage and cost carry over: 5 model calls + 2 summaries.
+      expect(result.costUsd).toBeCloseTo(5 * 0.01 + 2 * 0.005);
+      expect(result.usage.inputTokens).toBe(700);
+      // Step-row indexes keep counting across runs, so (runId, index) never collides.
+      // llm0 tool1 llm2 tool3 llm4 tool5 compaction6 | llm7 tool8 compaction9 | llm10
+      expect(log.saved).toEqual([0, 2, 4, 6, 7, 9, 10]);
+      expect(log.tools.map((t) => t.index)).toEqual([1, 3, 5, 8]);
+
+      // Two compactions; the second folds in the first summary.
+      expect(log.summaries).toHaveLength(2);
+      expect(log.summaries[0]).not.toHaveProperty("previousSummary");
+      expect(log.summaries[1]!.previousSummary).toBe("S1");
+
+      // After compaction: task + summary + user's words verbatim, then the latest exchanges as-is.
+      const after = log.llmInputs[4]!;
+      const head = (after[0] as { content: string }).content;
+      expect(head).toMatch(/^Task:\ndo it/);
+      expect(head).toContain("<summary>\nS2\n</summary>");
+      expect(head).toContain("keep this verbatim");
+      expect(after[1]).toMatchObject({ role: "assistant" });
+      expect(after.at(-1)).toMatchObject({ role: "tool" });
+      const compacted = log.events.filter((e) => e.type === "message" && e.text.startsWith("context compacted"));
+      expect(compacted).toHaveLength(2);
+    }, 60_000);
+
+    it("never compacts without a threshold, and reports the cache hit rate", async () => {
+      const { acts, log } = fakes([toolReply(1), toolReply(2), toolReply(3), final()]);
+      const { result } = await run(acts, "wf-no-compact");
+      expect(result.status).toBe("COMPLETED");
+      expect(log.summaries).toHaveLength(0);
+      // History is append-only: each call's messages start with the previous call's messages.
+      for (let i = 1; i < log.llmInputs.length; i++) {
+        expect(log.llmInputs[i]!.slice(0, log.llmInputs[i - 1]!.length)).toEqual(log.llmInputs[i - 1]);
+      }
+      expect(log.events.find((e) => e.type === "usage")).toMatchObject({ cacheHitRate: 0 });
     }, 60_000);
   });
 

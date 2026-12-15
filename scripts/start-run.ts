@@ -3,12 +3,13 @@
 //   pnpm start-run                      default multi-step task (good for the crash test)
 //   pnpm start-run --task "..."         your own task
 //   pnpm start-run --task git           Phase 4 demo: commit, then git_push (pauses for: pnpm approve-run <runId> yes|no)
-//   pnpm start-run --key <key>          idempotency key; reusing one attaches to that run instead of starting a new one
+//   pnpm start-run --task long          Phase 6 demo: a long task that compacts its context (continueAsNew)
+//   pnpm start-run --key <key>         idempotency key; reusing one attaches to that run instead of starting a new one
 import { randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import { parseRunRequest, runChannel, runWorkflowId, TASK_QUEUE, type RunEvent } from "@harness/shared";
 import { consoleLogger, type agentWorkflow } from "@harness/worker";
-import { Client, Connection, WorkflowExecutionAlreadyStartedError } from "@temporalio/client";
+import { Client, Connection, WorkflowExecutionAlreadyStartedError, WorkflowIdReusePolicy } from "@temporalio/client";
 import { Redis } from "ioredis";
 
 // One tool call per reply + a sleep per step gives you time to kill the worker mid-run. Each step
@@ -31,7 +32,21 @@ const GIT_TASK = `In the sandbox:
 5. If the push ran, show the pushed commit with: git -C /workspace/origin.git log --oneline
 Reply with what was pushed, or why it was not.`;
 
-const PRESETS: Record<string, string> = { git: GIT_TASK };
+// Bulky tool outputs push the prompt past the compaction threshold (5,000 tokens on Groq) several
+// times. The number from step 1 must survive compaction into the final answer.
+const LONG_TASK = `Do these steps in order. Make exactly ONE tool call per reply and wait for its result.
+1. Run: python3 -c "import random; print(random.randint(100000, 999999))" | tee /workspace/code.txt   (remember this number)
+2. Write /workspace/stats.py: functions mean, median, mode, variance and stdev (only the math module), each with a docstring.
+3. Write /workspace/test_stats.py: plain assert tests for every function, and a main block that runs them and prints ALL OK.
+4. Run: python3 /workspace/test_stats.py   (if it fails, fix the code and run it again)
+5. Run: python3 -c "import this"
+6. Run: seq 1 400 | python3 -c "import sys, statistics as s; d=[int(x) for x in sys.stdin]; print(s.mean(d), s.median(d), s.pstdev(d))"
+7. Run: python3 -c "help(len); help(sorted)"
+8. Run: ls -la /workspace && wc -l /workspace/*.py
+9. Run: cat /workspace/stats.py
+Final answer: the number from step 1, whether the tests passed, and the line counts from step 8.`;
+
+const PRESETS: Record<string, string> = { git: GIT_TASK, long: LONG_TASK };
 
 const { values: args } = parseArgs({
   options: { task: { type: "string" }, key: { type: "string" } },
@@ -68,6 +83,8 @@ async function main(): Promise<number> {
         taskQueue: TASK_QUEUE,
         workflowId, // same key -> same id -> Temporal rejects a duplicate start (trigger idempotency)
         args: [req],
+        // Also after the run has finished: reusing a key attaches to that run, never restarts it.
+        workflowIdReusePolicy: WorkflowIdReusePolicy.REJECT_DUPLICATE,
       });
       console.log(`started ${workflowId}`);
     } catch (err) {

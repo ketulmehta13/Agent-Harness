@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defaultTools, toolMap, toToolSchema } from "./registry.js";
+import type { AgentSandbox } from "@harness/sandbox";
+import { allTools, defaultTools, getToolDetailsTool, offeredToolSchemas, toolMap, toToolSchema } from "./registry.js";
 
 describe("tool registry", () => {
   it("emits strict-compatible JSON schemas", () => {
@@ -24,5 +25,23 @@ describe("tool registry", () => {
 
   it("rejects duplicate names", () => {
     expect(() => toolMap([defaultTools[0]!, defaultTools[0]!])).toThrow(/Duplicate/);
+  });
+
+  it("offers tool names only, plus get_tool_details in full, in registry order", () => {
+    const offered = offeredToolSchemas(["git_push", "get_tool_details", "bash"]);
+    expect(offered.map((t) => t.name)).toEqual(["bash", "git_push", "get_tool_details"]);
+    expect(offered[0]!.inputSchema).toEqual({ type: "object" });
+    expect(offered[0]!.description).toMatch(/^Run a .*get_tool_details/s);
+    expect(offered[2]!.inputSchema.properties).toHaveProperty("names");
+    // Same names in any order -> byte-identical list (the head of the prompt cache).
+    expect(JSON.stringify(offeredToolSchemas(["bash", "get_tool_details", "git_push"]))).toBe(JSON.stringify(offered));
+  });
+
+  it("get_tool_details returns full schemas and names unknown tools", async () => {
+    const out = await getToolDetailsTool.execute({} as AgentSandbox, { names: ["read_file", "nope"] }, { runId: "r", step: 1 });
+    const [json, note] = out.split("\n\n");
+    expect(JSON.parse(json!)).toEqual([toToolSchema(defaultTools[1]!)]);
+    expect(note).toMatch(/Unknown tools: nope/);
+    expect(allTools.at(-1)).toBe(getToolDetailsTool);
   });
 });

@@ -40,17 +40,22 @@ export class ClaudeProvider implements LLMProvider {
       max_tokens: req.maxTokens ?? 16_000,
       // Cache breakpoint on the system prompt caches the whole stable prefix (tools render before system).
       system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
-      tools: req.tools.map(
-        (t): BetaTool => ({
-          name: t.name,
-          description: t.description,
-          input_schema: t.inputSchema as BetaInputSchema,
-          // Guarantees tool inputs match the schema exactly (we still re-validate with zod).
-          strict: true,
-        }),
-      ),
-      // Opus 5.5 rejects forced tool use ("any"/"tool"); "auto" lets the model choose.
-      tool_choice: { type: "auto" },
+      ...(req.tools.length > 0
+        ? {
+            tools: req.tools.map(
+              (t): BetaTool => ({
+                name: t.name,
+                description: t.description,
+                input_schema: t.inputSchema as BetaInputSchema,
+                // Strict guarantees inputs match the schema (we still re-validate with zod). Only closed
+                // schemas qualify: name-only tool stubs ({type:"object"}) are sent non-strict.
+                strict: t.inputSchema.additionalProperties === false,
+              }),
+            ),
+            // Opus 5.5 rejects forced tool use ("any"/"tool"); "auto" lets the model choose.
+            tool_choice: { type: "auto" as const },
+          }
+        : {}),
       messages: req.messages.map(toClaudeMessage),
       // Top-level breakpoint: also caches the growing (append-only) history between calls.
       cache_control: { type: "ephemeral" },

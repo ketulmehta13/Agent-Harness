@@ -47,11 +47,16 @@ export class OpenAICompatProvider implements LLMProvider {
       model: req.model,
       max_completion_tokens: req.maxTokens ?? this.opts.maxTokens ?? 4096,
       messages: [{ role: "system", content: req.system } as WireMessage, ...req.messages.flatMap(toWire)],
-      tools: req.tools.map((t) => ({
-        type: "function",
-        function: { name: t.name, description: t.description, parameters: t.inputSchema },
-      })),
-      tool_choice: "auto",
+      // A tool-less call (e.g. summarizing history) must omit the fields: OpenAI-style APIs reject `tools: []`.
+      ...(req.tools.length > 0
+        ? {
+            tools: req.tools.map((t) => ({
+              type: "function",
+              function: { name: t.name, description: t.description, parameters: t.inputSchema },
+            })),
+            tool_choice: "auto",
+          }
+        : {}),
       // `effort` is ignored: reasoning controls differ per compat provider and aren't verified yet.
     };
 

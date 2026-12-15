@@ -9,12 +9,18 @@ export type ProviderSetup = {
   label: string;
   /** Tool-output cap that fits this provider's request size. Override with TOOL_OUTPUT_MAX_CHARS. */
   maxToolOutputChars: number;
+  /** Prompt size (tokens) above which a run compacts its history. Override with COMPACT_AT_TOKENS. */
+  compactAtTokens: number;
 };
 
 // Groq's free tier rejects any single request over 8K tokens (TPM limit), and the loop resends the
 // whole history each step, so tool outputs must be small. Claude has no such per-request ceiling.
 const GROQ_TOOL_OUTPUT_CHARS = 3_000;
 const DEFAULT_TOOL_OUTPUT_CHARS = 10_000;
+// Groq: well under the 8K-per-request ceiling, leaving room for the next step's output and tool results.
+const GROQ_COMPACT_AT_TOKENS = 5_000;
+// Claude: far below the context window; long prompts cost money every step even when cached.
+const DEFAULT_COMPACT_AT_TOKENS = 100_000;
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
@@ -28,6 +34,8 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
   const kind = env.LLM_PROVIDER || (env.GROQ_API_KEY ? "groq" : "claude");
   const override = Number(env.TOOL_OUTPUT_MAX_CHARS);
   const outputCap = (fallback: number) => (Number.isFinite(override) && override > 0 ? override : fallback);
+  const compactEnv = Number(env.COMPACT_AT_TOKENS);
+  const compactAt = (fallback: number) => (Number.isFinite(compactEnv) && compactEnv > 0 ? compactEnv : fallback);
 
   if (kind === "groq") {
     const apiKey = env.GROQ_API_KEY;
@@ -38,6 +46,7 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
       model,
       label: `groq · ${model}`,
       maxToolOutputChars: outputCap(GROQ_TOOL_OUTPUT_CHARS),
+      compactAtTokens: compactAt(GROQ_COMPACT_AT_TOKENS),
     };
   }
   if (kind === "claude") {
@@ -48,6 +57,7 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
       effort: "high",
       label: `claude · ${model}`,
       maxToolOutputChars: outputCap(DEFAULT_TOOL_OUTPUT_CHARS),
+      compactAtTokens: compactAt(DEFAULT_COMPACT_AT_TOKENS),
     };
   }
   throw new Error(`Unknown LLM_PROVIDER "${kind}". Use "groq" or "claude".`);

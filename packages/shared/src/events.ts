@@ -14,7 +14,14 @@ export type RunEvent =
   | { type: "tool_result"; step: number; name: string; output: string; durationMs: number }
   | { type: "approval_needed"; approvalId: string; action: string }
   | { type: "message"; text: string }
-  | { type: "usage"; tokensIn: number; tokensOut: number; costUsd: number };
+  | {
+      type: "usage";
+      tokensIn: number;
+      tokensOut: number;
+      costUsd: number;
+      /** Share of the run's prompt tokens served from the provider's prompt cache (0..1). */
+      cacheHitRate?: number;
+    };
 
 /** Redis pub/sub channel carrying one run's RunEvents (JSON). */
 export const runChannel = (runId: string) => `run:${runId}`;

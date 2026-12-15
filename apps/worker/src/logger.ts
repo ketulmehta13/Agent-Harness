@@ -36,7 +36,10 @@ export function consoleLogger(opts: { stdout?: boolean } = {}): (e: RunEvent) =>
         console.log(`[${t}] step ${e.step}   <- ${e.name} (${e.durationMs} ms)\n${indent(preview(e.output))}`);
         break;
       case "usage":
-        console.log(`[${t}] usage    in=${e.tokensIn} out=${e.tokensOut} cost=$${e.costUsd.toFixed(4)}`);
+        console.log(
+          `[${t}] usage    in=${e.tokensIn} out=${e.tokensOut} cost=$${e.costUsd.toFixed(4)}` +
+            (e.cacheHitRate !== undefined ? ` cache=${Math.round(e.cacheHitRate * 100)}%` : ""),
+        );
         break;
       case "approval_needed":
         console.log(`[${t}] approval ${e.approvalId}: ${e.action}`);

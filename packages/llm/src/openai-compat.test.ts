@@ -126,6 +126,15 @@ describe("OpenAICompatProvider", () => {
   });
 });
 
+describe("OpenAICompatProvider without tools", () => {
+  it("omits tools and tool_choice (OpenAI-style APIs reject an empty list)", async () => {
+    const { p, bodies } = provider([ok({ content: "summary" })]);
+    await p.chat({ ...req, tools: [] });
+    expect(bodies[0]).not.toHaveProperty("tools");
+    expect(bodies[0]).not.toHaveProperty("tool_choice");
+  });
+});
+
 describe("providerFromEnv", () => {
   it("picks groq with its default model", () => {
     const s = providerFromEnv({ LLM_PROVIDER: "groq", GROQ_API_KEY: "k" });
@@ -137,6 +146,12 @@ describe("providerFromEnv", () => {
     expect(providerFromEnv({ GROQ_API_KEY: "k" }).maxToolOutputChars).toBe(3_000);
     expect(providerFromEnv({ LLM_PROVIDER: "claude" }).maxToolOutputChars).toBe(10_000);
     expect(providerFromEnv({ GROQ_API_KEY: "k", TOOL_OUTPUT_MAX_CHARS: "5000" }).maxToolOutputChars).toBe(5_000);
+  });
+
+  it("compacts early on groq (8K request ceiling), late on claude, overridable", () => {
+    expect(providerFromEnv({ GROQ_API_KEY: "k" }).compactAtTokens).toBe(5_000);
+    expect(providerFromEnv({ LLM_PROVIDER: "claude" }).compactAtTokens).toBe(100_000);
+    expect(providerFromEnv({ GROQ_API_KEY: "k", COMPACT_AT_TOKENS: "3000" }).compactAtTokens).toBe(3_000);
   });
 
   it("errors clearly when the groq key is missing", () => {

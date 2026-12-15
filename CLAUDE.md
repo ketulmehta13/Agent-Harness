@@ -39,7 +39,7 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `pnpm db:migrate` (prisma migrate dev) · `pnpm db:generate`
 - `pnpm demo:e2b [repo-url]` (Phase 2 demo: clone + test a repo in E2B; needs E2B_API_KEY + an LLM key)
 - `SANDBOX=local|e2b` in .env picks the sandbox for `pnpm demo:loop`
-- `pnpm worker` (Temporal worker; needs `temporal server start-dev`) · `pnpm start-run [--task ...] [--key ...]` (start a durable run, stream events from Redis)
+- `pnpm worker` (Temporal worker; needs `temporal server start-dev`) · `pnpm start-run [--task ...|git|long] [--key ...]` (start a durable run, stream events from Redis; `long` = Phase 6 compaction demo)
 - `pnpm api` (Express control plane on :4000; needs JWT_SECRET) · GitHub webhooks locally: `npx smee-client --target http://localhost:4000/webhooks/github`
 - `pnpm test` needs Postgres up: API tests use the `harness_test` DB (migrated by apps/api/test/global-setup.ts)
 - `pnpm approve-run <runId> yes|no` (answer a pending approval; `pnpm approve` is pnpm's own command) · `pnpm sandbox:build` (harness-sandbox image: python:3.12-slim + git)
@@ -47,5 +47,5 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-5.md done; crash-test.md there too).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-6.md done; crash-test.md there too).
 Git: no Claude co-author/attribution lines in commits or PRs.
