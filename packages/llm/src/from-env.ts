@@ -2,7 +2,19 @@ import { ClaudeProvider } from "./claude.js";
 import { OpenAICompatProvider } from "./openai-compat.js";
 import type { Effort, LLMProvider } from "./provider.js";
 
-export type ProviderSetup = { provider: LLMProvider; model: string; effort?: Effort; label: string };
+export type ProviderSetup = {
+  provider: LLMProvider;
+  model: string;
+  effort?: Effort;
+  label: string;
+  /** Tool-output cap that fits this provider's request size. Override with TOOL_OUTPUT_MAX_CHARS. */
+  maxToolOutputChars: number;
+};
+
+// Groq's free tier rejects any single request over 8K tokens (TPM limit), and the loop resends the
+// whole history each step, so tool outputs must be small. Claude has no such per-request ceiling.
+const GROQ_TOOL_OUTPUT_CHARS = 3_000;
+const DEFAULT_TOOL_OUTPUT_CHARS = 10_000;
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
@@ -13,17 +25,30 @@ const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
  * else claude). LLM_MODEL overrides the model. Keys stay in this process; they never reach the model.
  */
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderSetup {
-  const kind = env.LLM_PROVIDER ?? (env.GROQ_API_KEY ? "groq" : "claude");
+  const kind = env.LLM_PROVIDER || (env.GROQ_API_KEY ? "groq" : "claude");
+  const override = Number(env.TOOL_OUTPUT_MAX_CHARS);
+  const outputCap = (fallback: number) => (Number.isFinite(override) && override > 0 ? override : fallback);
 
   if (kind === "groq") {
     const apiKey = env.GROQ_API_KEY;
     if (!apiKey) throw new Error("LLM_PROVIDER=groq but GROQ_API_KEY is empty. Add it to .env.");
     const model = env.LLM_MODEL || GROQ_DEFAULT_MODEL;
-    return { provider: new OpenAICompatProvider({ baseUrl: GROQ_BASE_URL, apiKey }), model, label: `groq · ${model}` };
+    return {
+      provider: new OpenAICompatProvider({ baseUrl: GROQ_BASE_URL, apiKey }),
+      model,
+      label: `groq · ${model}`,
+      maxToolOutputChars: outputCap(GROQ_TOOL_OUTPUT_CHARS),
+    };
   }
   if (kind === "claude") {
     const model = env.LLM_MODEL || CLAUDE_DEFAULT_MODEL;
-    return { provider: new ClaudeProvider(), model, effort: "high", label: `claude · ${model}` };
+    return {
+      provider: new ClaudeProvider(),
+      model,
+      effort: "high",
+      label: `claude · ${model}`,
+      maxToolOutputChars: outputCap(DEFAULT_TOOL_OUTPUT_CHARS),
+    };
   }
   throw new Error(`Unknown LLM_PROVIDER "${kind}". Use "groq" or "claude".`);
 }

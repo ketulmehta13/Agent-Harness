@@ -41,6 +41,7 @@ async function main(): Promise<number> {
       task: TASK,
       llm: llm.provider,
       model: llm.model,
+      maxToolOutputChars: llm.maxToolOutputChars,
       ...(llm.effort ? { effort: llm.effort } : {}),
       sandbox,
       onEvent: consoleLogger(),

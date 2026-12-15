@@ -114,6 +114,12 @@ describe("OpenAICompatProvider", () => {
     expect(bodies).toHaveLength(1);
   });
 
+  it("does not retry 413 (request bigger than the plan allows) and explains the fix", async () => {
+    const { p, bodies } = provider([{ status: 413, body: { error: { message: "Limit 8000, Requested 8169" } } }]);
+    await expect(p.chat(req)).rejects.toThrow(/TOOL_OUTPUT_MAX_CHARS/);
+    expect(bodies).toHaveLength(1);
+  });
+
   it("throws LLMStopError when output is cut off", async () => {
     const { p } = provider([ok({ content: "partial" }, "length")]);
     await expect(p.chat(req)).rejects.toMatchObject({ name: "LLMStopError", reason: "max_tokens" });
@@ -125,6 +131,12 @@ describe("providerFromEnv", () => {
     const s = providerFromEnv({ LLM_PROVIDER: "groq", GROQ_API_KEY: "k" });
     expect(s.provider).toBeInstanceOf(OpenAICompatProvider);
     expect(s.model).toBe("openai/gpt-oss-120b");
+  });
+
+  it("sets a small tool-output cap for groq, 10k for claude, overridable", () => {
+    expect(providerFromEnv({ GROQ_API_KEY: "k" }).maxToolOutputChars).toBe(3_000);
+    expect(providerFromEnv({ LLM_PROVIDER: "claude" }).maxToolOutputChars).toBe(10_000);
+    expect(providerFromEnv({ GROQ_API_KEY: "k", TOOL_OUTPUT_MAX_CHARS: "5000" }).maxToolOutputChars).toBe(5_000);
   });
 
   it("errors clearly when the groq key is missing", () => {

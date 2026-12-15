@@ -34,4 +34,11 @@ describe("truncateForModel", () => {
     expect(out.endsWith("TAIL")).toBe(true);
     expect(sbx.files.get("/tmp/harness/run_1_a.txt")).toBe(long);
   });
+
+  it("honours a smaller cap but never exceeds the rule-6 maximum", async () => {
+    const sbx = new FakeSandbox();
+    const long = "z".repeat(50_000);
+    expect((await truncateForModel(sbx, long, "a", 3_000)).length).toBeLessThanOrEqual(3_000);
+    expect((await truncateForModel(sbx, long, "b", 99_999)).length).toBeLessThanOrEqual(MAX_TOOL_OUTPUT_CHARS);
+  });
 });

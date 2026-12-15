@@ -37,6 +37,8 @@ export type RunLoopInput = {
   effort?: Effort;
   limits?: Partial<LoopLimits>;
   onEvent?: (e: RunEvent) => void;
+  /** Per-output cap sent to the model (default and maximum 10,000 chars, rule 6). */
+  maxToolOutputChars?: number;
   /** Injectable clock for tests. */
   now?: () => number;
 };
@@ -187,7 +189,7 @@ async function runTool(
     }
   }
 
-  output = await truncateForModel(input.sandbox, output, `${input.runId}-${step}-${call.id}`);
+  output = await truncateForModel(input.sandbox, output, `${input.runId}-${step}-${call.id}`, input.maxToolOutputChars);
   emit({ type: "tool_result", step, name: call.name, output, durationMs: Date.now() - started });
   return { toolCallId: call.id, output, isError };
 }

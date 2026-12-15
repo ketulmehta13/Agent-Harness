@@ -102,6 +102,13 @@ export class OpenAICompatProvider implements LLMProvider {
       // the model emitted a broken tool call (Groq), and a fresh sample usually works.
       const retryable =
         r.status === 429 || r.status >= 500 || (r.status === 400 && text.includes("failed_generation"));
+      if (r.status === 413) {
+        // Not retryable: the request alone exceeds the plan's tokens-per-minute, so waiting can't help.
+        throw new Error(
+          `LLM API 413: request is larger than the provider allows per minute (${errorMessage(text)}). ` +
+            "The conversation grew too big for this plan: lower TOOL_OUTPUT_MAX_CHARS in .env, use a shorter task, or a bigger tier.",
+        );
+      }
       if (!retryable || attempt >= maxRetries) {
         throw new Error(`LLM API ${r.status}: ${errorMessage(text)}`);
       }
