@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 import { configFromEnv } from "../src/config.js";
 import { issueTask, verifyGithubSignature } from "../src/lib/github.js";
@@ -26,6 +27,23 @@ describe("jwt", () => {
     // An unsigned token ("alg: none") must never pass.
     const [, payload] = token.split(".");
     expect(await signer.verify(`${Buffer.from('{"alg":"none"}').toString("base64url")}.${payload}.`)).toBeNull();
+  });
+
+  const key = new TextEncoder().encode("x".repeat(32));
+  it("rejects an expired token", async () => {
+    const past = Math.floor(Date.now() / 1000) - 60;
+    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256" }).setSubject("user-1").setIssuedAt(past - 60).setExpirationTime(past).sign(key);
+    expect(await signer.verify(token)).toBeNull();
+  });
+
+  it("rejects another algorithm, even with the right secret", async () => {
+    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS512" }).setSubject("user-1").setExpirationTime("1h").sign(key);
+    expect(await signer.verify(token)).toBeNull();
+  });
+
+  it("rejects a valid token without a subject", async () => {
+    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256" }).setExpirationTime("1h").sign(key);
+    expect(await signer.verify(token)).toBeNull();
   });
 });
 

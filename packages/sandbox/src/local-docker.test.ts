@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { dockerAvailable, LocalDockerSandbox } from "./local-docker.js";
 
@@ -59,4 +62,31 @@ describe.skipIf(!hasDocker)("LocalDockerSandbox (integration)", () => {
     await tmp.kill();
     await expect(tmp.kill()).resolves.toBeUndefined();
   }, 60_000);
+
+  // Rule 3: agent commands run in the container, never on the host.
+  it("commands can't touch the host filesystem or the docker socket", async () => {
+    const marker = `harness-escape-${Date.now()}`;
+    const hostTmp = join(tmpdir(), marker);
+    const r = await sbx.exec(`touch /tmp/${marker} ${marker} "$(echo ${marker}-sub)" && ls /tmp/${marker} ${marker}`);
+    expect(r.exitCode).toBe(0); // the files exist inside the container...
+    // ...and nowhere on the host.
+    expect(existsSync(hostTmp)).toBe(false);
+    expect(existsSync(join(process.cwd(), marker))).toBe(false);
+    expect(existsSync(join(process.cwd(), `${marker}-sub`))).toBe(false);
+    // No docker socket inside, so the agent can't start containers on the host.
+    expect((await sbx.exec("test -S /var/run/docker.sock")).exitCode).not.toBe(0);
+  });
+
+  // Rule 4: host secrets reach the container only through an explicit env option.
+  it("host env secrets never reach the container", async () => {
+    const sentinel = `sentinel-${Date.now()}`;
+    process.env.HARNESS_TEST_SECRET = sentinel;
+    try {
+      const r = await sbx.exec("env");
+      expect(r.stdout).not.toContain(sentinel);
+      expect(r.stdout).not.toContain("HARNESS_TEST_SECRET");
+    } finally {
+      delete process.env.HARNESS_TEST_SECRET;
+    }
+  });
 });

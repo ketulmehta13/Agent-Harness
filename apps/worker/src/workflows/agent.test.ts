@@ -4,14 +4,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
-import { ApplicationFailure } from "@temporalio/activity";
+import { activityInfo, ApplicationFailure } from "@temporalio/activity";
 import type { WorkflowHandle } from "@temporalio/client";
 import { bundleWorkflowCode, DefaultLogger, Runtime, Worker, type WorkflowBundle } from "@temporalio/worker";
 import type { Msg, RunEvent, RunRequest, ToolCall } from "@harness/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
-import type { agentWorkflow } from "./agent.js";
+import type { agentWorkflow, Carried } from "./agent.js";
 import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal, type UserMessage } from "./signals.js";
 
 const workflowsPath = fileURLToPath(new URL("./index.ts", import.meta.url));
@@ -568,5 +568,84 @@ describe("agentWorkflow", () => {
     });
     // Throws DeterminismViolationError if the code would take a different path on replay.
     await Worker.runReplayHistory({ workflowBundle }, history, "wf-replay");
+  }, 60_000);
+});
+
+// Rule 7: every run has a cost cap and a wall-time cap, and hitting one ends the run (sandbox killed).
+describe("agentWorkflow budgets", () => {
+  /** Carried state as after continue-as-new: lets a test start a run that is already `elapsedMs` old. */
+  const carriedAt = (now: number, elapsedMs: number, waitedMs = 0): Carried => ({
+    runId: "r-budget",
+    startedAt: now - elapsedMs,
+    usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    cost: 0,
+    step: 0,
+    index: 0,
+    waitedMs,
+    sandboxId: "sbx-1",
+    system: "sys",
+    config: { approvalTimeoutMs: APPROVAL_TIMEOUT_MS, policy: { risks: { bash: "review" }, blocked: [] }, maxSteps: 30, tools: ["bash"], idlePauseMs: 60_000, threadTtlMs: 3_600_000 },
+    transcript: { first: "task", history: [] },
+    inbox: [],
+  });
+  const startCarried = (c: Carried) => (workflowId: string) =>
+    env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [req, c] });
+
+  it("stops at the cost limit and kills the sandbox", async () => {
+    const pricey = (n: number): LLMReply => ({ ...toolReply(n), costUsd: 0.6 } as LLMReply);
+    const { acts, log } = fakes([pricey(1), pricey(2), final()]);
+    const { result } = await run(acts, "wf-cost-limit");
+
+    expect(result.status).toBe("FAILED");
+    expect(result.error).toMatch(/cost limit/);
+    // $0.60 after call 1 is under $1, so its tool runs; $1.20 after call 2 stops before its tool.
+    expect(log.tools.map((t) => t.call.id)).toEqual(["c1"]);
+    expect(log.finished[0]).toMatchObject({ status: "FAILED", sandboxId: "sbx-1" });
+  }, 60_000);
+
+  it("stops at the wall-time limit and kills the sandbox", async () => {
+    const { acts, log } = fakes([toolReply(1), final()]);
+    // Workflow time is the test server's (it may be ahead after earlier time skips), so read it from there.
+    const c = carriedAt(await env.currentTimeMs(), 11 * 60_000);
+    const { result } = await run(acts, "wf-wall-limit", undefined, startCarried(c));
+
+    expect(result.status).toBe("FAILED");
+    expect(result.error).toMatch(/wall time limit/);
+    expect(log.llmCalls).toHaveLength(0);
+    expect(log.finished[0]).toMatchObject({ status: "FAILED", sandboxId: "sbx-1" });
+  }, 60_000);
+
+  it("does not count time spent waiting (approvals, idle) against wall time", async () => {
+    const { acts, log } = fakes([final()]);
+    const c = carriedAt(await env.currentTimeMs(), 11 * 60_000, 10 * 60_000);
+    const { result } = await run(acts, "wf-wall-waited", undefined, startCarried(c));
+
+    expect(result.status).toBe("COMPLETED");
+    expect(log.llmCalls).toHaveLength(1);
+  }, 60_000);
+});
+
+// Fault injection: a worker dies mid-tool. Temporal retries that activity; finished steps are not redone.
+describe("agentWorkflow fault injection", () => {
+  it("retries a tool that fails mid-flight without re-running finished steps", async () => {
+    const { acts, log } = fakes([toolReply(1), toolReply(2), final()]);
+    const runTool = acts.runTool;
+    let crashes = 0;
+    acts.runTool = async (a) => {
+      // First attempt of the second tool call dies, as if the worker process was lost.
+      if (a.index === 3 && activityInfo().attempt === 1) {
+        crashes++;
+        throw new Error("worker lost");
+      }
+      return runTool(a);
+    };
+    const { result } = await run(acts, "wf-fault");
+
+    expect(result.status).toBe("COMPLETED");
+    expect(crashes).toBe(1);
+    // Only the crashed activity re-ran: three LLM calls (not more), each tool succeeded once.
+    expect(log.llmCalls).toHaveLength(3);
+    expect(log.tools.map((t) => t.index)).toEqual([1, 3]);
+    expect(new Set(log.saved).size).toBe(log.saved.length);
   }, 60_000);
 });
