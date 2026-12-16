@@ -75,6 +75,22 @@ describe("GET /runs", () => {
     expect(byAgent.body.items.map((r: { id: string }) => r.id)).toEqual(["r4"]);
     expect((await call(ctx, "GET", "/runs?status=BOGUS", { token })).status).toBe(400);
   });
+  it("counts agent model steps only as stepCount (no tool or housekeeping rows)", async () => {
+    const { token, userId } = await signUp(ctx);
+    await insertRun(ctx, userId, { id: "r-steps" });
+    await ctx.db.step.createMany({
+      data: [
+        { runId: "r-steps", index: 0, kind: "llm" },
+        { runId: "r-steps", index: 1, kind: "tool", name: "bash" },
+        { runId: "r-steps", index: 2, kind: "llm" },
+        { runId: "r-steps", index: 3, kind: "llm", name: "memory_pass:2" },
+        { runId: "r-steps", index: 4, kind: "llm", name: "compaction:1" },
+      ],
+    });
+    const r = await call(ctx, "GET", "/runs", { token });
+    expect(r.body.items[0]).toMatchObject({ id: "r-steps", stepCount: 2 });
+    expect(r.body.items[0]).not.toHaveProperty("_count");
+  });
 });
 
 describe("GET /runs/:id", () => {

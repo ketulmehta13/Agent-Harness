@@ -40,7 +40,7 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `pnpm demo:e2b [repo-url]` (Phase 2 demo: clone + test a repo in E2B; needs E2B_API_KEY + an LLM key)
 - `SANDBOX=local|e2b` in .env picks the sandbox for `pnpm demo:loop`
 - `pnpm worker` (Temporal worker; needs `temporal server start-dev`) · `pnpm start-run [--task ...|git|long|memory1|memory2|helper] [--key ...]` (start a durable run, stream events from Redis; `long` = Phase 6 compaction demo, `memory1`→`memory2` and `helper` = Phase 7 demos)
-- `pnpm api` (Express control plane on :4000; needs JWT_SECRET) · GitHub webhooks locally: `npx smee-client --target http://localhost:4000/webhooks/github`
+- `pnpm api` (Express control plane on :4000; needs JWT_SECRET) · `pnpm web` (Next.js dashboard on :3000; `NEXT_PUBLIC_API_URL` defaults to http://localhost:4000) · GitHub webhooks locally: `npx smee-client --target http://localhost:4000/webhooks/github`
 - `pnpm test` needs Postgres up: API tests use the `harness_test` DB (migrated by apps/api/test/global-setup.ts)
 - `pnpm evals [name ...]` (runs the evals live, prints the pass rate, exit 1 on any failure; needs Temporal, Docker, Postgres, Redis, LLM key)
 - `pnpm approve-run <runId> yes|no` (answer a pending approval; `pnpm approve` is pnpm's own command) · `pnpm sandbox:build` (harness-sandbox image: python:3.12-slim + git)
@@ -48,5 +48,5 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-8.md done; crash-test.md there too).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-9.md done; crash-test.md and frontend-components.md there too).
 Git: no Claude co-author/attribution lines in commits or PRs.

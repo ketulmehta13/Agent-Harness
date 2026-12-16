@@ -1,0 +1,72 @@
+// Server state: every API read and write the dashboard does, as TanStack Query hooks.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, type Agent, type AgentInput, type Me, type Run, type RunDetail, type Schedule } from "@/lib/api";
+
+export const keys = {
+  me: ["me"] as const,
+  runs: (filters: object) => ["runs", filters] as const,
+  run: (id: string) => ["run", id] as const,
+  agents: ["agents"] as const,
+  schedules: ["schedules"] as const,
+};
+
+export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me") });
+
+export type RunFilters = { status?: string; agentId?: string };
+export function useRuns(filters: RunFilters) {
+  const qs = new URLSearchParams({ limit: "50", ...filters }).toString();
+  return useQuery({
+    queryKey: keys.runs(filters),
+    queryFn: () => api<{ items: Run[]; nextCursor: string | null }>(`/runs?${qs}`),
+    // Statuses change while you look at the list; the run page has the live stream.
+    refetchInterval: 5_000,
+  });
+}
+
+export const useRun = (id: string) => useQuery({ queryKey: keys.run(id), queryFn: () => api<RunDetail>(`/runs/${encodeURIComponent(id)}`) });
+
+export function useStartRun() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { task: string; agentId?: string; threadId?: string }) => api<{ runId: string }>("/runs", { method: "POST", body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
+  });
+}
+
+export function useRunActions(id: string) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.run(id) });
+  return {
+    cancel: useMutation({ mutationFn: () => api(`/runs/${id}/cancel`, { method: "POST" }), onSuccess: refresh }),
+    message: useMutation({ mutationFn: (text: string) => api(`/runs/${id}/messages`, { method: "POST", body: { text } }) }),
+    decide: useMutation({
+      mutationFn: (v: { approvalId: string; approved: boolean }) => api(`/runs/${id}/approvals/${v.approvalId}`, { method: "POST", body: { approved: v.approved } }),
+      onSuccess: refresh,
+    }),
+  };
+}
+
+export const useAgents = () => useQuery({ queryKey: keys.agents, queryFn: async () => (await api<{ items: Agent[] }>("/agents")).items });
+
+export function useSaveAgent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: AgentInput & { id?: string }) =>
+      id ? api<Agent>(`/agents/${id}`, { method: "PATCH", body }) : api<Agent>("/agents", { method: "POST", body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.agents }),
+  });
+}
+
+export const useSchedules = () => useQuery({ queryKey: keys.schedules, queryFn: () => api<{ items: Schedule[] }>("/schedules") });
+
+export function useScheduleActions() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.schedules });
+  return {
+    create: useMutation({
+      mutationFn: (body: { task: string; agentId?: string; cron?: string; intervalSeconds?: number }) => api<{ id: string }>("/schedules", { method: "POST", body }),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({ mutationFn: (id: string) => api(`/schedules/${id}`, { method: "DELETE" }), onSuccess: refresh }),
+  };
+}

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { call, setupApi, signUp, WEB_ORIGIN } from "./helpers.js";
 
-const ctx = setupApi();
+const ctx = setupApi({
+  integrations: { llmProvider: "groq", groq: true, anthropic: false, e2b: false, sandbox: "local", githubWebhook: true },
+});
 
 describe("basics", () => {
   it("GET /health is public", async () => {
@@ -59,6 +61,18 @@ describe("auth", () => {
     // A query-string token is accepted only on the SSE stream route.
     const { token } = await signUp(ctx);
     expect((await call(ctx, "GET", `/agents?access_token=${token}`)).status).toBe(401);
+  });
+});
+
+describe("GET /me", () => {
+  it("returns the user and integration flags, never key values", async () => {
+    const { token } = await signUp(ctx);
+    const r = await call(ctx, "GET", "/me", { token });
+    expect(r.status).toBe(200);
+    expect(r.body.user).toMatchObject({ email: "a@example.com" });
+    expect(r.body.integrations).toEqual({ llmProvider: "groq", groq: true, anthropic: false, e2b: false, sandbox: "local", githubWebhook: true });
+    expect(JSON.stringify(r.body)).not.toContain("gsk_test_key");
+    expect((await call(ctx, "GET", "/me")).status).toBe(401);
   });
 });
 

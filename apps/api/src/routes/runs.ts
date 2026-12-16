@@ -30,6 +30,8 @@ const ListRuns = z.object({
 const Message = z.object({ text: z.string().trim().min(1).max(20_000) });
 const Decision = z.object({ approved: z.boolean() });
 
+const HOUSEKEEPING = { OR: [{ name: { startsWith: "compaction:" } }, { name: { startsWith: "memory_pass:" } }] };
+
 export function runRoutes(deps: AppDeps): Router {
   const { db, control } = deps;
   const r = Router();
@@ -82,15 +84,22 @@ export function runRoutes(deps: AppDeps): Router {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: q.limit + 1,
       ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+      // Agent steps only: llm rows, minus the harness's own housekeeping calls (named
+      // "compaction:<n>" / "memory_pass:<n>"), so it matches the run page's step x/max. `name: null` is listed
+      // separately: SQL's NOT (NULL LIKE ...) is NULL, which would drop unnamed rows. One COUNT, no N+1.
+      include: { _count: { select: { steps: { where: { kind: "llm", OR: [{ name: null }, { NOT: HOUSEKEEPING }] } } } } },
     });
-    const items = rows.slice(0, q.limit);
+    const items = rows.slice(0, q.limit).map(({ _count, ...run }) => ({ ...run, stepCount: _count.steps }));
     res.json({ items, nextCursor: rows.length > q.limit ? items.at(-1)!.id : null });
   });
 
   r.get("/:id", async (req, res) => {
     const run = await db.run.findFirst({
       where: { id: req.params.id!, userId: userId(res) },
-      include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } } },
+      include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } },
+        // For the dashboard header ("step x/max", agent name) in the same request.
+        agent: { select: { id: true, name: true, model: true, maxSteps: true } },
+      },
     });
     if (!run) throw notFound("run");
     res.json(run);

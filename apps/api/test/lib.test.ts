@@ -56,9 +56,16 @@ describe("github", () => {
 });
 
 describe("config", () => {
+  it("reports integrations as booleans only", () => {
+    const c = configFromEnv({ JWT_SECRET: "x".repeat(32), GROQ_API_KEY: "gsk_secret", E2B_API_KEY: " ", SANDBOX: "e2b" });
+    expect(c.integrations).toEqual({ llmProvider: "groq", groq: true, anthropic: false, e2b: false, sandbox: "e2b", githubWebhook: false });
+    expect(configFromEnv({ JWT_SECRET: "x".repeat(32) }).integrations?.llmProvider).toBe("claude");
+  });
+
   it("requires a long JWT_SECRET and treats empty optionals as unset", () => {
     expect(() => configFromEnv({ JWT_SECRET: "short" })).toThrow(/32 characters/);
     const c = configFromEnv({ JWT_SECRET: "s".repeat(32), GITHUB_WEBHOOK_SECRET: "", API_PORT: "4100" });
-    expect(c).toEqual({ jwtSecret: "s".repeat(32), port: 4100, webOrigin: "http://localhost:3000" });
+    expect(c).toMatchObject({ jwtSecret: "s".repeat(32), port: 4100, webOrigin: "http://localhost:3000" });
+    expect(c).not.toHaveProperty("githubWebhookSecret");
   });
 });

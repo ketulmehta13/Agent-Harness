@@ -1,0 +1,102 @@
+// Typed client for the control-plane API (apps/api). The JWT goes in the Authorization header;
+// only the SSE stream takes it as ?access_token=, because EventSource can't set headers.
+import type { RunStatus } from "@harness/shared";
+import { clearSession, getToken } from "./session";
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+
+export type RunSource = "chat" | "cron" | "webhook" | "api";
+export type Usage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+
+export type Run = {
+  id: string;
+  workflowId: string;
+  agentId: string | null;
+  source: RunSource;
+  task: string;
+  status: RunStatus;
+  threadId: string | null;
+  error: string | null;
+  finalText: string | null;
+  usage: Usage | null;
+  costUsd: number;
+  stepCount?: number; // only on list rows (GET /runs)
+  createdAt: string;
+  finishedAt: string | null;
+};
+export type StepRow = {
+  id: string;
+  index: number;
+  kind: "llm" | "tool";
+  name: string | null;
+  input: unknown;
+  output: unknown;
+  durationMs: number | null;
+  createdAt: string;
+};
+export type Approval = { id: string; stepIndex: number; tool: string; input: unknown; status: "PENDING" | "APPROVED" | "REJECTED" | "TIMED_OUT" | "CANCELLED"; createdAt: string };
+export type UserMessage = { id: string; index: number; text: string; createdAt: string };
+export type RunDetail = Run & {
+  steps: StepRow[];
+  approvals: Approval[];
+  userMessages: UserMessage[];
+  agent: { id: string; name: string; model: string | null; maxSteps: number } | null;
+};
+export type Agent = {
+  id: string;
+  name: string;
+  systemPrompt: string;
+  model: string | null;
+  tools: string[];
+  maxSteps: number;
+  allowOut: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+export type AgentInput = Pick<Agent, "name" | "systemPrompt" | "model" | "tools" | "maxSteps" | "allowOut">;
+export type Schedule = { id: string; task: string; agentId?: string; cron?: string; intervalSeconds?: number; nextRunAt?: string; paused: boolean };
+export type Me = {
+  user: { id: string; email: string; createdAt: string };
+  integrations: { llmProvider: "groq" | "claude"; groq: boolean; anthropic: boolean; e2b: boolean; sandbox: "local" | "e2b"; githubWebhook: boolean } | null;
+};
+export type AuthResult = { token: string; user: { id: string; email: string } };
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** fetch + JSON + the bearer token. A 401 on an authenticated call ends the session. */
+export async function api<T>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const token = init.auth === false ? null : getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    method: init.method ?? "GET",
+    headers: {
+      ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+  });
+  if (res.status === 204) return undefined as T;
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401 && init.auth !== false) clearSession();
+    throw new ApiError(res.status, errorMessage(data) ?? `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+function errorMessage(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const { error, issues } = data as { error?: unknown; issues?: { path: string; message: string }[] };
+  // Validation errors (400) list issues: the first one is the useful message.
+  const first = issues?.[0];
+  if (first) return first.path ? `${first.path}: ${first.message}` : first.message;
+  return typeof error === "string" ? error : undefined;
+}
+
+export const streamUrl = (runId: string) => `${API_URL}/runs/${encodeURIComponent(runId)}/stream?access_token=${encodeURIComponent(getToken() ?? "")}`;

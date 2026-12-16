@@ -50,7 +50,12 @@ pnpm start-run
 
 # control-plane API (Phase 5), with the two above running
 pnpm api                      # http://localhost:4000 (needs JWT_SECRET in .env)
+
+# dashboard (Phase 9), with the API running
+pnpm web                      # http://localhost:3000 (register, then start a run)
 ```
+
+The dashboard calls the API at `NEXT_PUBLIC_API_URL` (default `http://localhost:4000`; set it in `apps/web/.env.local` if yours differs). The API's `WEB_ORIGIN` must match the dashboard's origin for CORS.
 
 `pnpm test` needs Postgres running (`docker compose up -d`): the API tests use a separate `harness_test` database, created and migrated automatically.
 
@@ -80,5 +85,5 @@ To receive real GitHub webhooks locally, relay them with smee: `npx smee-client 
 - [x] Phase 6: context engineering (`pnpm start-run --task long`: compaction + continueAsNew)
 - [x] Phase 7: memory and helpers (`pnpm start-run --task memory1|memory2|helper`)
 - [x] Phase 8: always-on and evals (`pnpm evals`; reviewer model, `send_to_user`, idle sandbox pause)
-- [ ] Phase 9: dashboard
+- [x] Phase 9: dashboard (`pnpm web`: runs live with terminal and approvals, agents, schedules, settings)
 - [ ] Phase 10: landing page

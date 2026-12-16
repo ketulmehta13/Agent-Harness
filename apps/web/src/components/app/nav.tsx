@@ -1,0 +1,38 @@
+"use client";
+import { Bot, CalendarClock, PlayCircle, Settings } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/utils";
+
+export const NAV = [
+  { href: "/runs", label: "Runs", icon: PlayCircle },
+  { href: "/agents", label: "Agents", icon: Bot },
+  { href: "/schedules", label: "Schedules", icon: CalendarClock },
+  { href: "/settings", label: "Settings", icon: Settings },
+] as const;
+
+export function Nav({ onNavigate }: { onNavigate?: () => void }) {
+  const path = usePathname();
+  return (
+    <nav className="flex flex-col gap-0.5" aria-label="Main">
+      {NAV.map(({ href, label, icon: Icon }) => {
+        const active = path === href || path.startsWith(`${href}/`);
+        return (
+          <Link
+            key={href}
+            href={href}
+            onClick={() => onNavigate?.()}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground",
+              active && "bg-accent font-medium text-primary hover:bg-accent hover:text-primary",
+            )}
+          >
+            <Icon className="size-4" />
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

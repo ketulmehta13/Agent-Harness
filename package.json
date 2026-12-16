@@ -19,6 +19,7 @@
     "sandbox:build": "docker build -t harness-sandbox:latest packages/sandbox/docker",
     "worker": "pnpm --filter @harness/worker start",
     "api": "pnpm --filter @harness/api start",
+    "web": "pnpm --filter @harness/web dev",
     "start-run": "pnpm --filter @harness/scripts start-run",
     "approve-run": "pnpm --filter @harness/scripts approve-run",
     "evals": "pnpm --filter @harness/evals evals"

@@ -8,3 +8,8 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+*.tsbuildinfo
+next-env.d.ts
+.playwright-mcp/
+# Written by `next dev` on every run (agent notes); not project docs
+apps/web/AGENTS.md

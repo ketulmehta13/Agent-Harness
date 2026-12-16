@@ -1,0 +1,171 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Archly theme (the brief's exact values). Dark mode is the `.dark` class set by next-themes. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #f8f9fb;   --foreground: #0f172a;
+  --card: #ffffff;         --card-foreground: #0f172a;
+  --muted: #f1f5f9;        --muted-foreground: #64748b;
+  --border: #e2e8f0;       --input: #cbd5e1;
+  --ring: #4f5bff;
+  --primary: #4353ff;      --primary-foreground: #ffffff;
+  --accent: #eef0ff;
+  --destructive: #dc2626;  --destructive-foreground: #ffffff;
+
+  --success: #16a34a;  --danger: #dc2626;  --warning: #d97706;
+
+  --canvas-dot: #d3d8e3;
+  --surface: rgb(255 255 255 / 0.86);
+  --shadow-surface: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.05);
+  --shadow-float: 0 12px 32px -8px rgb(15 23 42 / 0.16), 0 2px 6px rgb(15 23 42 / 0.06);
+
+  /* Badge accents for tool names (the brief's GET/POST/PUT/PATCH/DELETE palette). */
+  --tone-green: #15803d; --tone-blue: #2563eb; --tone-violet: #7c3aed; --tone-amber: #b45309; --tone-red: #dc2626;
+
+  /* shadcn names that Archly doesn't define, mapped onto Archly tokens. */
+  --popover: var(--card); --popover-foreground: var(--card-foreground);
+  --secondary: var(--card); --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--primary);
+  --radius: 10px;
+}
+
+.dark {
+  --background: #0a0c10;   --foreground: #e6e8ee;
+  --card: #12151c;         --card-foreground: #e6e8ee;
+  --muted: #1a1e28;        --muted-foreground: #8b93a7;
+  --border: #252a37;       --input: #323849;
+  --ring: #7b88ff;
+  --primary: #6f7cff;      --primary-foreground: #0b0d12;
+  --accent: #1c2140;
+  --destructive: #f05252;  --destructive-foreground: #0b0d12;
+
+  --success: #22c55e;  --danger: #f05252;  --warning: #f59e0b;
+
+  --canvas-dot: #1b202b;
+  --surface: rgb(18 21 28 / 0.8);
+  --shadow-surface: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-float: 0 16px 40px -10px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+
+  --tone-green: #4ade80; --tone-blue: #60a5fa; --tone-violet: #a78bfa; --tone-amber: #fbbf24; --tone-red: #f87171;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-surface: var(--surface);
+  --color-tone-green: var(--tone-green);
+  --color-tone-blue: var(--tone-blue);
+  --color-tone-violet: var(--tone-violet);
+  --color-tone-amber: var(--tone-amber);
+  --color-tone-red: var(--tone-red);
+
+  /* Radius scale: 8px buttons/inputs (md), 10px cards (lg), 12px floating UI (xl). */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --shadow-surface: var(--shadow-surface);
+  --shadow-float: var(--shadow-float);
+}
+
+/* Base styles */
+* { border-color: var(--border); }
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+
+/* In @layer base so utilities win: unlayered rules beat Tailwind's layered utilities, which made the
+   global focus ring override outline-hidden on inputs that draw their own focus (⌘K, chat). */
+@layer base {
+/* Dot grid behind every page */
+body {
+  background-color: var(--background);
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+  background-attachment: fixed;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+
+/* Surfaces (cards and floating UI over the dot grid) */
+@utility surface {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-surface);
+  backdrop-filter: blur(12px);
+}
+@utility surface-float {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(16px);
+}
+
+/* Motion */
+@keyframes theme-in-right { from { transform: translateX(16px); opacity: 0; } }
+@keyframes theme-in-up    { from { transform: translateY(8px);  opacity: 0; } }
+@keyframes theme-fade     { from { opacity: 0; } }
+@utility animate-in-right { animation: theme-in-right 180ms ease-out; }
+@utility animate-in-up    { animation: theme-in-up 160ms ease-out; }
+@utility animate-fade     { animation: theme-fade 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+}
+
+/* Code and technical text */
+@utility code-chip {
+  font-family: var(--font-mono);
+  background-color: var(--muted);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+
+/* xterm 6 draws inset "scroll shadow" lines on its viewport edges; inside our card they read as stray borders. */
+.xterm .xterm-scrollable-element > .shadow {
+  /* !important: xterm.css loads later and its .shadow.top/.left rules are more specific. */
+  display: none !important;
+  box-shadow: none !important;
+}
+
+/* xterm keeps its viewport black under the themed layer; at fractional offsets it shows as thin dark
+   edge lines. The themed layer paints the background, so the viewport can be transparent. */
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+}
