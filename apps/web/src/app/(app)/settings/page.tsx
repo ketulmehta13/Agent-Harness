@@ -101,8 +101,8 @@ export default function SettingsPage() {
         <Section title="API keys" description="What the server is set up with. Values are never shown.">
           {me.isLoading ? <Skeleton className="h-40" /> : me.data?.integrations ? <Integrations i={me.data.integrations} /> : <p className="text-muted-foreground">Not reported by this server.</p>}
         </Section>
-        <Section title="Theme" description="System follows your device.">
-          <Tabs value={theme ?? "system"} onValueChange={setTheme}>
+        <Section title="Theme" description="Light by default. System follows your device.">
+          <Tabs value={theme ?? "light"} onValueChange={setTheme}>
             <TabsList>
               <TabsTrigger value="light">Light</TabsTrigger>
               <TabsTrigger value="dark">Dark</TabsTrigger>

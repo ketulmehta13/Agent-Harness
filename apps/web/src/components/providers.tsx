@@ -18,7 +18,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
   return (
     // next-themes sets the `dark` class from localStorage/system before first paint (no flash).
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider attribute="class" defaultTheme="light" /* light for everyone by default; Dark/System via toggle or Settings */ enableSystem disableTransitionOnChange>
       <QueryClientProvider client={client}>
         <TooltipProvider delayDuration={300}>
           {children}
