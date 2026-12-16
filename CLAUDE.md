@@ -48,5 +48,5 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `.env` at repo root (copy `.env.example`).
 
 ## Phase log
-Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-9.md done; crash-test.md and frontend-components.md there too).
+Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-10.md done; crash-test.md and frontend-components.md there too).
 Git: no Claude co-author/attribution lines in commits or PRs.

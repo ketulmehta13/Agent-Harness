@@ -141,7 +141,25 @@ body {
 @utility animate-in-up    { animation: theme-in-up 160ms ease-out; }
 @utility animate-fade     { animation: theme-fade 160ms ease-out; }
 
+/* Landing page. Smooth in-page scrolling ("Read the docs" -> #how-it-works) only when motion is OK. */
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity 500ms ease-out, transform 500ms ease-out; }
+.reveal[data-shown] { opacity: 1; transform: none; }
+/* Connector dot: travels down the dashed line on phones (40px), across it on desktop (32px). transform
+   only, so it runs on the compositor; animating top/left forced a page layout every frame. */
+@keyframes flow-y { from { transform: translate(-50%, 0); opacity: 0; } 15%, 85% { opacity: 1; } to { transform: translate(-50%, 40px); opacity: 0; } }
+@keyframes flow-x { from { transform: translate(0, -50%); opacity: 0; } 15%, 85% { opacity: 1; } to { transform: translate(32px, -50%); opacity: 0; } }
+.flow-dot { animation: flow-y 2.4s ease-in-out infinite; }
+@media (min-width: 64rem) { .flow-dot { animation-name: flow-x; } }
+@keyframes caret-blink { 50% { opacity: 0; } }
+.caret { animation: caret-blink 1.1s steps(1) infinite; }
+
 @media (prefers-reduced-motion: reduce) {
+  /* Static: no travelling dot, no blinking caret. */
+  .flow-dot { animation: none; opacity: 0; }
+  .caret { animation: none; }
   *, ::before, ::after {
     animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important; scroll-behavior: auto !important;
