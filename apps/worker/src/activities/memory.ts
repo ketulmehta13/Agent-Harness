@@ -65,6 +65,8 @@ export async function memoryPass(input: MemoryPassInput): Promise<MemoryPassResu
         tools: [],
         model: input.model ?? llm.model,
         maxTokens: 1_500,
+        // Extracting a few facts is a simple step: a router may use its cheaper model.
+        tier: "cheap",
         ...(llm.effort ? { effort: "low" as const } : {}),
       }),
     );

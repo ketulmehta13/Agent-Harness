@@ -20,6 +20,8 @@ export type RunEvent =
   | { type: "user_message"; text: string }
   /** The reviewer model's verdict on a "review"-risk tool call. */
   | { type: "review"; tool: string; verdict: "allow" | "ask_human" | "block"; reason: string }
+  /** The model router moved a step to another provider/model (e.g. Groq 429 -> local Ollama). */
+  | { type: "model_switch"; step: number; from: string; to: string; reason: string }
   | {
       type: "usage";
       tokensIn: number;

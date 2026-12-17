@@ -16,7 +16,7 @@ const PRICES: Record<string, Price> = {
 };
 
 export function hasPrice(model: string): boolean {
-  return model in PRICES;
+  return model in PRICES || model.startsWith("ollama/");
 }
 
 /**
@@ -25,6 +25,8 @@ export function hasPrice(model: string): boolean {
  * Unknown models are priced at the most expensive known rate, so cost limits stay conservative.
  */
 export function costUsd(model: string, u: Usage): number {
+  // Local models (the router reports them as "ollama/<model>") run on your own machine: free.
+  if (model.startsWith("ollama/")) return 0;
   const p = PRICES[model] ?? { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 };
   return (
     (u.inputTokens * p.input +

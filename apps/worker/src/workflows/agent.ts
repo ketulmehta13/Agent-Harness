@@ -477,6 +477,11 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       step++;
 
       const res = await llm.callLLM({ system, messages: buildContext(transcript), ...llmOpts });
+      // The router answered from another provider (e.g. Groq 429 -> local Ollama): make it visible.
+      for (const s of res.switches ?? []) {
+        log.warn("model switch", { runId, step, ...s });
+        await emit({ type: "model_switch", step, ...s });
+      }
       addUsage(usage, res.usage);
       cost += res.costUsd;
       lastPrompt = promptTokens(res.usage);

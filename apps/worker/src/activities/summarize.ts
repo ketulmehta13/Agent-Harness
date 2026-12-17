@@ -45,6 +45,8 @@ export async function summarizeHistory(input: SummarizeInput): Promise<Summarize
         tools: [],
         model: input.model ?? llm.model,
         maxTokens: 2_048,
+        // A summary is a simple step: a router may answer it with its cheaper model.
+        tier: "cheap",
         ...(llm.effort ? { effort: "low" as const } : {}),
       }),
     );

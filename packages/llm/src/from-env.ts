@@ -1,5 +1,6 @@
 import { ClaudeProvider } from "./claude.js";
 import { OpenAICompatProvider } from "./openai-compat.js";
+import { RouterProvider } from "./router.js";
 import type { Effort, LLMProvider } from "./provider.js";
 
 export type ProviderSetup = {
@@ -36,6 +37,35 @@ const CLAUDE_REVIEWER_MODEL = "claude-haiku-5-5";
  * else claude). LLM_MODEL overrides the model. Keys stay in this process; they never reach the model.
  */
 export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderSetup {
+  const fallback = env.LLM_FALLBACK?.trim();
+  if (!fallback) return primaryFromEnv(env);
+  if (fallback !== "ollama") throw new Error(`Unknown LLM_FALLBACK "${fallback}". Use "ollama" or leave it empty.`);
+  // With a fallback, the primary gives up after one retry: waiting a minute on a 429 is worse than
+  // answering from the local model, and a spent daily quota never recovers within a run anyway.
+  const primary = primaryFromEnv(env, 1);
+  const ollamaModel = env.OLLAMA_MODEL || OLLAMA_DEFAULT_MODEL;
+  const timeout = Number(env.LLM_TIMEOUT_MS);
+  const router = new RouterProvider({
+    routes: [
+      { name: primary.label.split(" ")[0]!, provider: primary.provider, cheapModel: env.LLM_CHEAP_MODEL || primary.reviewerModel },
+      {
+        name: "ollama",
+        // Ollama ignores the key, but the OpenAI-style header must be present.
+        provider: new OpenAICompatProvider({ baseUrl: env.OLLAMA_BASE_URL || OLLAMA_BASE_URL, apiKey: "ollama", maxRetries: 1 }),
+        model: ollamaModel,
+        modelPrefix: "ollama/",
+      },
+    ],
+    ...(Number.isFinite(timeout) && timeout > 0 ? { timeoutMs: timeout } : {}),
+  });
+  return { ...primary, provider: router, label: `${primary.label} -> fallback ollama · ${ollamaModel}` };
+}
+
+const OLLAMA_BASE_URL = "http://localhost:11434/v1";
+// Small enough for a laptop, and Ollama lists it as tool-capable.
+const OLLAMA_DEFAULT_MODEL = "qwen2.5:7b";
+
+function primaryFromEnv(env: NodeJS.ProcessEnv, maxRetries?: number): ProviderSetup {
   const kind = env.LLM_PROVIDER || (env.GROQ_API_KEY ? "groq" : "claude");
   const override = Number(env.TOOL_OUTPUT_MAX_CHARS);
   const outputCap = (fallback: number) => (Number.isFinite(override) && override > 0 ? override : fallback);
@@ -47,7 +77,7 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
     if (!apiKey) throw new Error("LLM_PROVIDER=groq but GROQ_API_KEY is empty. Add it to .env.");
     const model = env.LLM_MODEL || GROQ_DEFAULT_MODEL;
     return {
-      provider: new OpenAICompatProvider({ baseUrl: GROQ_BASE_URL, apiKey }),
+      provider: new OpenAICompatProvider({ baseUrl: GROQ_BASE_URL, apiKey, ...(maxRetries !== undefined ? { maxRetries } : {}) }),
       model,
       label: `groq · ${model}`,
       maxToolOutputChars: outputCap(GROQ_TOOL_OUTPUT_CHARS),

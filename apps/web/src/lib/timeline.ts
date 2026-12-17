@@ -67,6 +67,10 @@ export function withLive(base: { items: TimelineItem[]; lastStep: number }, even
       case "review":
         if (e.verdict !== "allow") items.push({ kind: "note", key, text: `Reviewer ${e.verdict === "block" ? "blocked" : "asked a human about"} ${e.tool}: ${e.reason}`, tone: e.verdict === "block" ? "danger" : "warning" });
         return;
+      case "model_switch":
+        // Live only: after a reload the saved step's model name ("ollama/…") still shows where it ran.
+        items.push({ kind: "note", key, text: `Model switch at step ${e.step}: ${e.from} → ${e.to} (${e.reason.replace(/_/g, " ")})`, tone: "warning" });
+        return;
       case "message":
         // Harness notes (approvals, memory, sandbox pause) and the user's own follow-up messages.
         if (e.text.startsWith("user: ")) items.push({ kind: "note", key, text: `You: ${e.text.slice(6)}`, tone: "muted" });

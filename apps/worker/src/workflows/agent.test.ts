@@ -370,6 +370,17 @@ describe("agentWorkflow", () => {
     }, 60_000);
   });
 
+  describe("model router", () => {
+    it("a run whose LLM fell back (Groq 429 -> Ollama) finishes and emits one model_switch per switch", async () => {
+      const sw = { from: "groq/openai/gpt-oss-120b", to: "ollama/qwen2.5:7b", reason: "rate_limited" };
+      const onFallback = (r: LLMReply): LLMReply => ({ ...r, model: "ollama/qwen2.5:7b", costUsd: 0, switches: [sw] });
+      const { acts, log } = fakes([onFallback(reply([{ id: "b1", name: "bash", input: { command: "ls" } }])), final("done locally")]);
+      const { result } = await run(acts, "router-fallback");
+      expect(result.status).toBe("COMPLETED");
+      expect(log.events.filter((e) => e.type === "model_switch")).toEqual([{ type: "model_switch", step: 1, ...sw }]);
+    }, 60_000);
+  });
+
   describe("scheduled routines", () => {
     const send = (n: number, text = `msg ${n}`) => reply([{ id: `s${n}`, name: "send_to_user", input: { text } }]);
     const startCron = (workflowId: string) =>

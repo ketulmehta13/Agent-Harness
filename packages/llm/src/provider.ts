@@ -10,7 +10,12 @@ export type ChatRequest = {
   maxTokens?: number;
   /** Reasoning depth. Provider-specific; ignored by providers that don't support it. */
   effort?: Effort;
+  /** "cheap": a simple step (summary, memory pass). A router may use a smaller model; plain providers ignore it. */
+  tier?: "cheap";
 };
+
+/** A router moved this call to another provider/model. `from`/`to` are "route/model". */
+export type ModelSwitch = { from: string; to: string; reason: string };
 
 export type Usage = {
   inputTokens: number;
@@ -29,6 +34,8 @@ export type ChatResponse = (
   model: string;
   /** Raw provider content to replay unchanged in the next request (e.g. Claude thinking blocks). */
   providerData?: unknown;
+  /** Set by RouterProvider when the call left the primary provider (in order). */
+  switches?: ModelSwitch[];
 };
 
 export interface LLMProvider {
