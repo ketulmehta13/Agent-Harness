@@ -1,5 +1,5 @@
 import { ApplicationFailure } from "@temporalio/activity";
-import { Prisma, prisma } from "@harness/db";
+import { budgetMessage, budgetStatus, Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import type { RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
@@ -99,6 +99,13 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     },
     update: { status: "RUNNING" },
   });
+  // Budget gate for every new run, whatever started it (API, cron, webhook). The row exists first, so the
+  // refusal shows up in /runs as a FAILED run with the reason. Helpers spend from their parent's run,
+  // which already passed this gate.
+  if (!input.parentRunId) {
+    const budget = await budgetStatus(prisma, req.userId);
+    if (budget.exceeded) throw ApplicationFailure.nonRetryable(budgetMessage(budget), "BudgetExceeded");
+  }
   const owner = await prisma.user.findUnique({ where: { id: req.userId }, select: { email: true } });
   return {
     ...runConfig(agent),
@@ -149,6 +156,10 @@ export type SaveStepInput = {
   input?: unknown;
   output?: unknown;
   durationMs?: number;
+  /** Model cost of this step (llm steps). */
+  costUsd?: number;
+  /** The run's cumulative cost so far; written to Run.costUsd (absolute, so a retry is harmless). */
+  runCostUsd?: number;
 };
 
 /** Upsert on (runId, index): a retried activity rewrites the same row instead of adding one (rule 2). */
@@ -159,12 +170,14 @@ export async function saveStep(s: SaveStepInput): Promise<void> {
     input: json(s.input),
     output: json(s.output),
     durationMs: s.durationMs ?? null,
+    costUsd: s.costUsd ?? 0,
   };
   await prisma.step.upsert({
     where: { runId_index: { runId: s.runId, index: s.index } },
     create: { runId: s.runId, index: s.index, ...data },
     update: data,
   });
+  if (s.runCostUsd !== undefined) await prisma.run.update({ where: { id: s.runId }, data: { costUsd: s.runCostUsd } });
 }
 
 export type FinishRunInput = {

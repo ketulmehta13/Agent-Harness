@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Check, LogOut, Minus } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
+import { BudgetForm } from "@/components/app/budget-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,9 +13,9 @@ import type { Me } from "@/lib/api";
 import { clearSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+function Section({ id, title, description, children }: { id?: string; title: string; description: string; children: React.ReactNode }) {
   return (
-    <section className="surface grid gap-4 p-5 md:grid-cols-[14rem_1fr] animate-in-up">
+    <section id={id} className="scroll-mt-20 surface grid gap-4 p-5 md:grid-cols-[14rem_1fr] animate-in-up">
       <div className="space-y-1">
         <h2 className="font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">{description}</p>
@@ -100,6 +101,9 @@ export default function SettingsPage() {
         </Section>
         <Section title="API keys" description="What the server is set up with. Values are never shown.">
           {me.isLoading ? <Skeleton className="h-40" /> : me.data?.integrations ? <Integrations i={me.data.integrations} /> : <p className="text-muted-foreground">Not reported by this server.</p>}
+        </Section>
+        <Section id="budget" title="Daily budget" description="A spending cap across all your runs, reset at 00:00 UTC.">
+          <BudgetForm />
         </Section>
         <Section title="Theme" description="Light by default. System follows your device.">
           <Tabs value={theme ?? "light"} onValueChange={setTheme}>

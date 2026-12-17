@@ -6,6 +6,7 @@ import { wrapUntrusted } from "../lib/untrusted.js";
 import { parseOps, planMemoryOps } from "../memory/ops.js";
 import { loadFacts, loadMemory } from "../memory/store.js";
 import { llmSetup, withHeartbeat } from "./context.js";
+import { recordCost } from "./costs.js";
 import { classify } from "./llm.js";
 
 /** Memory for the start of a run: all profile facts + log events relevant to the task. */
@@ -73,6 +74,8 @@ export async function memoryPass(input: MemoryPassInput): Promise<MemoryPassResu
   } catch (err) {
     throw classify(err);
   }
+  const cost = costUsd(res.model, res.usage);
+  await recordCost({ runId: input.runId, kind: "memory", model: res.model, usage: res.usage, costUsd: cost });
   const reply = res.type === "final" ? res.text : "";
   const plan = planMemoryOps(shown, parseOps(reply));
 
@@ -87,5 +90,5 @@ export async function memoryPass(input: MemoryPassInput): Promise<MemoryPassResu
     }),
   ]);
   const applied = plan.add.length + plan.replace.length + plan.delete.length + plan.log.length;
-  return { applied, rejected: plan.rejected.length, usage: res.usage, costUsd: costUsd(res.model, res.usage) };
+  return { applied, rejected: plan.rejected.length, usage: res.usage, costUsd: cost };
 }

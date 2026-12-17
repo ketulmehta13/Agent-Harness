@@ -15,6 +15,7 @@ const row = (r: Partial<StepRow> & Pick<StepRow, "kind">): StepRow => ({
   input: null,
   output: null,
   durationMs: null,
+  costUsd: 0,
   createdAt: "2026-12-16T00:00:00Z",
   ...r,
 });
@@ -32,6 +33,20 @@ describe("timeline", () => {
     expect(lastStep).toBe(1);
     expect(items.map((i) => i.kind)).toEqual(["thought", "tool", "note"]);
     expect(items[1]).toMatchObject({ kind: "tool", step: 1, name: "bash", input: { command: "ls" }, output: "a.txt", durationMs: 40 });
+  });
+
+  it("fromSteps: each model step's cost shows once, on its thought or else on its first tool call", () => {
+    const { items } = fromSteps([
+      row({ kind: "llm", name: "m", input: { step: 1 }, output: { text: "plan" }, costUsd: 0.002 }),
+      row({ kind: "tool", name: "bash", input: { input: {} }, output: { output: "" } }),
+      // A step with tool calls only: its cost goes on the first call, not the second.
+      row({ kind: "llm", name: "m", input: { step: 2 }, output: { text: null, calls: [] }, costUsd: 0.003 }),
+      row({ kind: "tool", name: "bash", input: { input: {} }, output: { output: "" } }),
+      row({ kind: "tool", name: "read_file", input: { input: {} }, output: { output: "" } }),
+      // Free (Groq free tier / Ollama): nothing to show.
+      row({ kind: "llm", name: "ollama/llama3.2", input: { step: 3 }, output: { text: "done" }, costUsd: 0 }),
+    ]);
+    expect(items.map((i) => (i.kind === "note" ? undefined : i.costUsd))).toEqual([0.002, undefined, 0.003, undefined, undefined]);
   });
 
   it("withLive: ignores events for saved steps, adds newer ones and fills a pending tool's output", () => {

@@ -32,6 +32,8 @@ export type StepRow = {
   input: unknown;
   output: unknown;
   durationMs: number | null;
+  /** Model cost of this step (0 for tool steps). */
+  costUsd: number;
   createdAt: string;
 };
 export type Approval = { id: string; stepIndex: number; tool: string; input: unknown; status: "PENDING" | "APPROVED" | "REJECTED" | "TIMED_OUT" | "CANCELLED"; createdAt: string };
@@ -63,6 +65,15 @@ export type Schedule = { id: string; task: string; agentId?: string; cron?: stri
 export type Me = {
   user: { id: string; email: string; createdAt: string };
   integrations: { llmProvider: "groq" | "claude"; groq: boolean; anthropic: boolean; e2b: boolean; sandbox: "local" | "e2b"; githubWebhook: boolean } | null;
+};
+/** Today's spend against the daily budget (UTC day). dailyBudgetUsd null = no cap. */
+export type BudgetStatus = { spentTodayUsd: number; dailyBudgetUsd: number | null; exceeded: boolean; resetsAt: string };
+/** GET /usage: spend from the cost ledger (every paid model call, including reviewer and housekeeping calls). */
+export type UsageReport = {
+  today: BudgetStatus;
+  days: { day: string; costUsd: number; calls: number }[];
+  agents: { agentId: string | null; name: string; costUsd: number; calls: number }[];
+  models: { model: string; costUsd: number; inputTokens: number; outputTokens: number; calls: number }[];
 };
 export type AuthResult = { token: string; user: { id: string; email: string } };
 

@@ -8,6 +8,7 @@ import { meRoutes } from "./routes/me.js";
 import { messageRoutes } from "./routes/messages.js";
 import { runRoutes } from "./routes/runs.js";
 import { scheduleRoutes } from "./routes/schedules.js";
+import { usageRoutes } from "./routes/usage.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 
 /** Builds the control-plane app. No listening and no connections here: index.ts owns those, tests pass fakes. */
@@ -30,6 +31,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/runs", auth, runRoutes(deps));
   app.use("/schedules", auth, scheduleRoutes(deps));
   app.use("/messages", auth, messageRoutes(deps));
+  app.use("/usage", auth, usageRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

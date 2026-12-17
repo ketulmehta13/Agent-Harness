@@ -1,7 +1,7 @@
 "use client";
 import { AlertTriangle, ChevronRight, Info, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { formatDuration, unwrapUntrusted } from "@/lib/format";
+import { formatCost, formatDuration, unwrapUntrusted } from "@/lib/format";
 import type { TimelineItem, ToolItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 import { Markdown } from "../markdown";
@@ -15,7 +15,7 @@ export function Timeline({ items, running }: { items: TimelineItem[]; running: b
     <ol className="space-y-2">
       {items.map((it) => (
         <li key={it.key} className="animate-in-up">
-          {it.kind === "thought" ? <Thought text={it.text} step={it.step} /> : it.kind === "tool" ? <ToolCall item={it} /> : <Note text={it.text} tone={it.tone} />}
+          {it.kind === "thought" ? <Thought text={it.text} step={it.step} model={it.model} costUsd={it.costUsd} /> : it.kind === "tool" ? <ToolCall item={it} /> : <Note text={it.text} tone={it.tone} />}
         </li>
       ))}
       {running && (
@@ -28,12 +28,20 @@ export function Timeline({ items, running }: { items: TimelineItem[]; running: b
   );
 }
 
-function Thought({ text, step }: { text: string; step: number }) {
+function Thought({ text, step, model, costUsd }: { text: string; step: number; model?: string | undefined; costUsd?: number | undefined }) {
   return (
     <div className="flex gap-3 rounded-lg px-1 py-2">
       <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
       <div className="min-w-0 space-y-1">
-        <p className="text-xs text-muted-foreground">Step {step}</p>
+        <p className="text-xs text-muted-foreground">
+          Step {step}
+          {costUsd !== undefined && (
+            <span className="font-mono" title={model ? `Model cost of this step (${model})` : "Model cost of this step"}>
+              {" "}
+              · {formatCost(costUsd)}
+            </span>
+          )}
+        </p>
         <Markdown text={text} />
       </div>
     </div>
@@ -62,6 +70,7 @@ function ToolCall({ item }: { item: ToolItem }) {
           <span className={cn("shrink-0 text-xs", item.isError ? "text-danger" : "text-muted-foreground")}>
             {item.isError ? "error · " : ""}
             {formatDuration(item.durationMs)}
+            {item.costUsd !== undefined && <span className="font-mono" title="Model cost of the step that made this call"> · {formatCost(item.costUsd)}</span>}
           </span>
         )}
       </button>

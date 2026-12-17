@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
+import { budgetMessage, budgetStatus } from "@harness/db";
 import { runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
-import { conflict, notFound } from "../lib/http.js";
+import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
 import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
@@ -65,6 +66,10 @@ export function runRoutes(deps: AppDeps): Router {
       res.json({ runId: existing.id, workflowId: existing.workflowId, duplicate: true });
       return;
     }
+    // Refuse early with the reason (402), instead of a run that fails at once. The worker checks again,
+    // since cron and webhook runs never come through here.
+    const budget = await budgetStatus(db, uid);
+    if (budget.exceeded) throw new HttpError(402, budgetMessage(budget));
     const workflowId = body.threadId ? `thread-${uid}:${body.threadId}` : runWorkflowId(key);
     const runReq: RunRequest = {
       source: body.threadId ? "chat" : "api",

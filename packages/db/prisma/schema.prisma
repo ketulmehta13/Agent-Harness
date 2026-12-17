@@ -44,6 +44,8 @@ model User {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
+  /// Daily spend cap in USD (UTC day). Null = DAILY_BUDGET_USD from env, or no cap when that is unset too.
+  dailyBudgetUsd Float?
   createdAt    DateTime @default(now())
   agents       Agent[]
 }
@@ -119,6 +121,8 @@ model Step {
   input      Json?
   output     Json?
   durationMs Int?
+  /// Model cost of this step (llm steps; 0 for tool steps).
+  costUsd    Float    @default(0)
   createdAt  DateTime @default(now())
 
   // One row per (run, step): lets saveStep upsert, so an activity retry never duplicates.
@@ -182,4 +186,29 @@ model UserMessage {
   createdAt DateTime @default(now())
 
   @@unique([runId, index])
+}
+
+/// Append-only cost ledger: one row per paid model call (agent step, compaction, memory pass, reviewer).
+/// Daily totals, per-agent/per-model breakdowns and the budget check all read from here. No foreign keys:
+/// spend history outlives deleted runs and agents, so deleting runs can't reset a budget.
+model CostEntry {
+  id               String   @id @default(cuid())
+  /// "<temporal run id>:<activity id>": a retried activity rewrites its own row instead of adding one.
+  key              String   @unique
+  runId            String
+  userId           String
+  agentId          String?
+  /// llm | compaction | memory | review
+  kind             String
+  /// The model that actually answered (after any router fallback, e.g. "ollama/llama3.2").
+  model            String
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int
+  cacheWriteTokens Int
+  costUsd          Float
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([runId])
 }

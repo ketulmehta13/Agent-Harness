@@ -1,6 +1,6 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule } from "@/lib/api";
+import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
@@ -9,6 +9,7 @@ export const keys = {
   agents: ["agents"] as const,
   schedules: ["schedules"] as const,
   messages: ["messages"] as const,
+  usage: ["usage"] as const,
 };
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me") });
@@ -31,6 +32,19 @@ export function useStartRun() {
   return useMutation({
     mutationFn: (body: { task: string; agentId?: string; threadId?: string }) => api<{ runId: string }>("/runs", { method: "POST", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
+    // A 402 (over budget) changes what the spend card should say.
+    onError: () => qc.invalidateQueries({ queryKey: keys.usage }),
+  });
+}
+
+/** Spend and budget; polled while runs spend in the background. */
+export const useUsage = () => useQuery({ queryKey: keys.usage, queryFn: () => api<UsageReport>("/usage"), refetchInterval: 15_000 });
+
+export function useSetBudget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (dailyBudgetUsd: number | null) => api<{ today: BudgetStatus }>("/usage/budget", { method: "PUT", body: { dailyBudgetUsd } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.usage }),
   });
 }
 

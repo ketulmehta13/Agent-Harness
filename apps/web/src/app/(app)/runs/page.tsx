@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { NewRunDialog } from "@/components/runs/new-run-dialog";
+import { UsageCard } from "@/components/runs/usage-card";
 import { Pill, StatusLabel } from "@/components/status";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,6 +39,7 @@ function Runs() {
   return (
     <>
       <PageHeader title="Runs" description="Every agent run, live and past." actions={<NewRunDialog open={newOpen} onOpenChange={setNewOpen} />} />
+      <UsageCard />
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">
         <Select value={status} onValueChange={setStatus}>
           <SelectTrigger className="w-full sm:w-44" aria-label="Filter by status">

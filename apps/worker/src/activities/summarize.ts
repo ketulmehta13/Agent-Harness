@@ -4,6 +4,7 @@ import type { Usage } from "@harness/llm";
 import type { Msg } from "@harness/shared";
 import { renderTranscript } from "../core/context.js";
 import { llmSetup, withHeartbeat } from "./context.js";
+import { recordCost } from "./costs.js";
 import { classify } from "./llm.js";
 
 export type SummarizeInput = {
@@ -54,7 +55,9 @@ export async function summarizeHistory(input: SummarizeInput): Promise<Summarize
     // The scratchpad is the agent's own notes: carry it verbatim, never paraphrased.
     const pad = input.runId ? (await prisma.run.findUnique({ where: { id: input.runId }, select: { scratchpad: true } }))?.scratchpad : "";
     const summary = pad ? `${res.text}\n\nYour scratchpad (verbatim):\n${pad}` : res.text;
-    return { summary, usage: res.usage, costUsd: costUsd(res.model, res.usage), model: res.model };
+    const cost = costUsd(res.model, res.usage);
+    await recordCost({ runId: input.runId, kind: "compaction", model: res.model, usage: res.usage, costUsd: cost });
+    return { summary, usage: res.usage, costUsd: cost, model: res.model };
   } catch (err) {
     throw classify(err);
   }

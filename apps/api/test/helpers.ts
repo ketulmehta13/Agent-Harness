@@ -58,6 +58,8 @@ export function fakeBus() {
 
 /** Starts the app once per test file; resets the DB and fakes before each test. */
 export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
+  // A DAILY_BUDGET_USD from the shell would block runs in unrelated tests; budget tests set it per user.
+  delete process.env.DAILY_BUDGET_USD;
   const db = new PrismaClient({ datasources: { db: { url: TEST_DATABASE_URL } } });
   const config: ApiConfig = {
     jwtSecret: "test-secret-that-is-at-least-32-chars-long",
@@ -92,7 +94,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
     ctx.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   beforeEach(async () => {
-    await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User" CASCADE`);
+    await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry" CASCADE`);
     ctx.control = fakeControl();
     ctx.events = fakeBus();
     ctx.background = [];

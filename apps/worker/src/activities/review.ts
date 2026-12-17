@@ -9,10 +9,12 @@ import type { ToolCall } from "@harness/shared";
 import { z } from "zod";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import { llmSetup, withHeartbeat } from "./context.js";
+import { recordCost } from "./costs.js";
 import { classify } from "./llm.js";
 
 export type ReviewVerdict = "allow" | "ask_human" | "block";
-export type ReviewInput = { task: string; call: ToolCall };
+/** runId: the run whose ledger pays for the review (absent = not recorded). */
+export type ReviewInput = { task: string; call: ToolCall; runId?: string };
 export type ReviewResult = { verdict: ReviewVerdict; reason: string; model: string; usage: Usage; costUsd: number };
 
 const SYSTEM = `You are a safety reviewer for an autonomous coding agent that works inside an isolated sandbox VM.
@@ -57,8 +59,11 @@ export async function reviewToolCall(input: ReviewInput): Promise<ReviewResult> 
   } catch (err) {
     throw classify(err);
   }
+  const cost = costUsd(res.model, res.usage);
+  // Recorded before parsing: an unreadable reply was still paid for.
+  await recordCost({ runId: input.runId, kind: "review", model: res.model, usage: res.usage, costUsd: cost });
   const parsed = parseVerdict(res.type === "final" ? res.text : "");
   // Asking the same model again rarely fixes an unreadable reply; let the workflow decide (fail-open).
   if (!parsed) throw ApplicationFailure.nonRetryable("reviewer reply was not a valid verdict", "BadReviewerReply");
-  return { ...parsed, model: res.model, usage: res.usage, costUsd: costUsd(res.model, res.usage) };
+  return { ...parsed, model: res.model, usage: res.usage, costUsd: cost };
 }

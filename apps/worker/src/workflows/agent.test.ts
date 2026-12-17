@@ -198,6 +198,34 @@ describe("agentWorkflow", () => {
     expect(log.finished[0]).toMatchObject({ status: "FAILED", sandboxId: "sbx-1" });
   }, 60_000);
 
+  describe("cost and budget", () => {
+    it("a run over the daily budget fails at startRun with the budget reason: no sandbox, no model call", async () => {
+      const { acts, log } = fakes([final()]);
+      const msg = "Daily budget reached: $1.0000 spent of $1.00 today. New runs are blocked until 00:00 UTC, or raise the budget in Settings.";
+      acts.startRun = async () => {
+        throw ApplicationFailure.nonRetryable(msg, "BudgetExceeded");
+      };
+      const { result } = await run(acts, "wf-over-budget");
+
+      expect(result).toMatchObject({ status: "FAILED", error: msg });
+      expect(log.llmCalls).toEqual([]);
+      expect(log.sandboxes).toEqual([]);
+    }, 60_000);
+
+    it("model calls carry the run id (for the cost ledger); llm steps save their cost and the run's running total", async () => {
+      const { acts, log } = fakes([toolReply(1), final()]);
+      const saved: { index: number; costUsd?: number; runCostUsd?: number }[] = [];
+      acts.saveStep = async (s) => void saved.push({ index: s.index, ...(s.costUsd !== undefined ? { costUsd: s.costUsd, runCostUsd: s.runCostUsd! } : {}) });
+      const { result } = await run(acts, "wf-cost-steps");
+
+      expect(result.status).toBe("COMPLETED");
+      expect(log.llmCalls.every((c) => c.runId === log.started[0]!.runId)).toBe(true);
+      // Each llm reply costs $0.01 and bash is reviewed for $0.001, which the running total includes.
+      expect(saved.filter((s) => s.costUsd !== undefined).map((s) => [s.index, s.costUsd])).toEqual([[0, 0.01], [2, 0.01]]);
+      expect(saved.at(-1)!.runCostUsd).toBeCloseTo(result.costUsd);
+    }, 60_000);
+  });
+
   it("stops at the step limit", async () => {
     const { acts, log } = fakes([toolReply(1)]);
     const { result } = await run(acts, "wf-limit");
@@ -400,7 +428,8 @@ describe("agentWorkflow", () => {
       const names = new Set(spans.map((s) => s.name));
       for (const n of ["llm", "tool bash", "saveStep", "finishRun", "publishEvent"]) expect(names).toContain(n);
       const llm = spans.find((s) => s.name === "llm")!;
-      expect(llm.attributes).toMatchObject({ "llm.model": "fake", "llm.tokens.input": 100, "llm.tokens.output": 10, "harness.workflow_id": "traced-run" });
+      expect(llm.attributes).toMatchObject({ "llm.model": "fake", "llm.tokens.input": 100, "llm.tokens.output": 10, "llm.cost_usd": 0.01, "harness.workflow_id": "traced-run" });
+      expect(spans.find((s) => s.name === "finishRun")!.attributes).toMatchObject({ "harness.status": "COMPLETED", "harness.run_cost_usd": result.costUsd });
       expect(spans.find((s) => s.name === "tool bash")!.attributes).toMatchObject({ "harness.step": 1 });
     }, 60_000);
   });

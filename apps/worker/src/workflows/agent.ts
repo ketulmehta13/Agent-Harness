@@ -265,7 +265,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       }
     }
     const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
-    const llmOpts = { tools: config.tools, ...(config.model ? { model: config.model } : {}) };
+    // runId: each paid call lands in the cost ledger under this run.
+    const llmOpts = { runId, tools: config.tools, ...(config.model ? { model: config.model } : {}) };
     const history = transcript.history; // appended to in place; buildContext reads it each step
     // Set by createSandbox above, or carried from the previous run.
     const activeSandboxId = sandboxId!;
@@ -306,7 +307,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         // In a thread each message is a new request: judging against only the first one blocks
         // legitimate follow-ups ("append to the file" when the first message said "create it").
         const task = lastMessage ? `Current request (latest user message):\n${lastMessage}\n\nOriginal task:\n${req.task}` : req.task;
-        const r = await reviewer.reviewToolCall({ task, call });
+        const r = await reviewer.reviewToolCall({ task, call, runId });
         addUsage(usage, r.usage);
         cost += r.costUsd;
         await emit({ type: "review", tool: call.name, verdict: r.verdict, reason: r.reason });
@@ -417,6 +418,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         name: `compaction:${s.model}`,
         input: { compaction: count, compactedMessages: split.older.length, promptTokensEstimate: estimate },
         output: { summary: s.summary },
+        costUsd: s.costUsd,
+        runCostUsd: cost,
       });
       await emit({ type: "message", text: `context compacted (#${count}): ${split.older.length} older messages summarized at ~${estimate} prompt tokens` });
       const next: Carried = {
@@ -502,6 +505,9 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         name: res.model,
         input: { step },
         output: res.type === "final" ? { text: res.text } : { text: res.text ?? null, calls: res.calls },
+        costUsd: res.costUsd,
+        // The run's total so far, so the runs list shows a live cost instead of $0 until the end.
+        runCostUsd: cost,
       });
       await emit({
         type: "usage",

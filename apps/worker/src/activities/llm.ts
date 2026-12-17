@@ -4,6 +4,7 @@ import type { ChatResponse } from "@harness/llm";
 import type { Msg } from "@harness/shared";
 import { offeredToolSchemas } from "../tools/registry.js";
 import { llmSetup, withHeartbeat } from "./context.js";
+import { recordCost } from "./costs.js";
 
 export type CallLLMInput = {
   system: string;
@@ -12,6 +13,8 @@ export type CallLLMInput = {
   tools: string[];
   /** Model override; absent = provider default from env. */
   model?: string;
+  /** The run this call belongs to: its cost goes in the ledger (absent = not recorded). */
+  runId?: string;
 };
 export type CallLLMResult = ChatResponse & { costUsd: number };
 
@@ -33,7 +36,10 @@ export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
         ...(llm.effort ? { effort: llm.effort } : {}),
       }),
     );
-    return { ...res, costUsd: costUsd(res.model, res.usage) };
+    // res.model is the model that answered: after a router fallback that's the fallback, priced as such.
+    const cost = costUsd(res.model, res.usage);
+    await recordCost({ runId: input.runId, kind: "llm", model: res.model, usage: res.usage, costUsd: cost });
+    return { ...res, costUsd: cost };
   } catch (err) {
     throw classify(err);
   }

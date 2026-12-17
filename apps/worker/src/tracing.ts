@@ -122,6 +122,8 @@ function inputAttributes(activity: string, arg: Record<string, unknown>): Attrib
   }
   if (activity === "saveStep" && typeof arg.kind === "string") a["harness.step_kind"] = arg.kind;
   if (activity === "finishRun" && typeof arg.status === "string") a["harness.status"] = arg.status;
+  // The run's total cost (every model call, helpers included) on its last span; per-call cost is llm.cost_usd.
+  if (activity === "finishRun" && typeof arg.costUsd === "number") a["harness.run_cost_usd"] = arg.costUsd;
   if (activity === "publishEvent") {
     const type = (arg.event as { type?: unknown } | undefined)?.type;
     if (typeof type === "string") a["harness.event"] = type;

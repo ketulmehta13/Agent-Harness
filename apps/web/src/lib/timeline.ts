@@ -4,9 +4,11 @@
 import type { RunEvent } from "@harness/shared";
 import type { StepRow } from "./api";
 
-export type ToolItem = { kind: "tool"; key: string; step: number; name: string; input: unknown; output?: string; isError?: boolean; durationMs?: number };
+// costUsd: the model cost of the step, shown once per step (on its thought, or on its first tool call
+// when the model only called tools).
+export type ToolItem = { kind: "tool"; key: string; step: number; name: string; input: unknown; output?: string; isError?: boolean; durationMs?: number; costUsd?: number };
 export type TimelineItem =
-  | { kind: "thought"; key: string; step: number; text: string; model?: string }
+  | { kind: "thought"; key: string; step: number; text: string; model?: string; costUsd?: number }
   | ToolItem
   | { kind: "note"; key: string; text: string; tone: "muted" | "warning" | "danger" };
 
@@ -17,6 +19,8 @@ type ToolOut = { output?: string; isError?: boolean; durationMs?: number };
 export function fromSteps(steps: StepRow[]): { items: TimelineItem[]; lastStep: number } {
   const items: TimelineItem[] = [];
   let step = 0;
+  // Cost of the latest model step not yet shown on an item.
+  let unshownCost: number | undefined;
   for (const s of steps) {
     const name = s.name ?? "";
     if (s.kind === "llm") {
@@ -27,7 +31,11 @@ export function fromSteps(steps: StepRow[]): { items: TimelineItem[]; lastStep: 
       if (name.startsWith("memory_pass:")) continue; // housekeeping, not part of the work
       step = (s.input as { step?: number } | null)?.step ?? step + 1;
       const out = (s.output ?? {}) as LlmOut;
-      if (out.text) items.push({ kind: "thought", key: s.id, step, text: out.text, model: name });
+      unshownCost = s.costUsd > 0 ? s.costUsd : undefined;
+      if (out.text) {
+        items.push({ kind: "thought", key: s.id, step, text: out.text, model: name, ...(unshownCost !== undefined ? { costUsd: unshownCost } : {}) });
+        unshownCost = undefined;
+      }
       continue;
     }
     const input = (s.input as { input?: unknown } | null)?.input;
@@ -41,7 +49,9 @@ export function fromSteps(steps: StepRow[]): { items: TimelineItem[]; lastStep: 
       ...(out.output !== undefined ? { output: out.output } : {}),
       ...(out.isError !== undefined ? { isError: out.isError } : {}),
       ...(s.durationMs !== null ? { durationMs: s.durationMs } : {}),
+      ...(unshownCost !== undefined ? { costUsd: unshownCost } : {}),
     });
+    unshownCost = undefined;
   }
   return { items, lastStep: step };
 }
