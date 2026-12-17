@@ -11,6 +11,8 @@ export type AppDeps = {
   events: EventBus;
   config: ApiConfig;
   tokens: TokenSigner;
+  /** Readiness probes besides Postgres (e.g. redis, temporal), for GET /health/ready. Each rejects when down. */
+  checks?: Record<string, () => Promise<unknown>>;
   /** Receives work that continues after the response (webhook processing). Tests await it. */
   track?: (work: Promise<unknown>) => void;
 };

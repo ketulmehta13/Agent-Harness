@@ -10,6 +10,10 @@ describe("basics", () => {
     expect(await call(ctx, "GET", "/health")).toMatchObject({ status: 200, body: { ok: true } });
   });
 
+  it("GET /health/ready is public and checks Postgres", async () => {
+    expect(await call(ctx, "GET", "/health/ready")).toMatchObject({ status: 200, body: { ok: true, checks: { db: "ok" } } });
+  });
+
   it("CORS: allows the dashboard origin only, and answers preflight", async () => {
     const pre = await call(ctx, "OPTIONS", "/runs", { headers: { Origin: WEB_ORIGIN, "Access-Control-Request-Method": "POST" } });
     expect(pre.status).toBe(204);

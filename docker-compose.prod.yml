@@ -1,0 +1,145 @@
+# The whole stack in containers: Postgres, Redis, Temporal, migrations, API, worker and web.
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.prod.yml --profile tracing --profile ollama up -d   # + Jaeger, + local LLM fallback
+# Settings come from .env next to this file (same keys as .env.example). Locally the defaults below work
+# as they are; on a server, set POSTGRES_PASSWORD, JWT_SECRET, WEB_ORIGIN and PUBLIC_API_URL first.
+# Ports are bound to 127.0.0.1: put a reverse proxy (Coolify's Traefik, Caddy, nginx) in front for HTTPS.
+# Host ports default to 3000/4000/8233/16686; *_HOST_PORT moves them (e.g. to run beside a dev stack).
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://harness:${POSTGRES_PASSWORD:-harness}@postgres:5432/harness
+  REDIS_URL: redis://redis:6379
+  TEMPORAL_ADDRESS: temporal:7233
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434/v1}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: harness
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-harness}
+      POSTGRES_DB: harness
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harness -d harness"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Single-node Temporal (the CLI's dev server) with its state in a SQLite file on a volume: survives
+  # restarts and fits a small VM. For several workers on several hosts, switch to a full Temporal cluster.
+  temporal:
+    image: temporalio/temporal:1.10.2
+    restart: unless-stopped
+    # Root only so it can write the fresh named volume; it runs nothing else.
+    user: "0:0"
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--ui-ip", "0.0.0.0", "--db-filename", "/data/temporal.db", "--namespace", "default"]
+    volumes:
+      - temporaldata:/data
+    ports:
+      - "127.0.0.1:${TEMPORAL_UI_HOST_PORT:-8233}:8233" # Temporal UI
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: prisma migrate deploy, then exit 0. api and worker wait for it.
+  migrate:
+    build: { context: ., target: migrate }
+    image: harness-migrate
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    build: { context: ., target: api }
+    image: harness-api
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      API_PORT: 4000
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-at-least-32-chars}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-4000}:4000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+
+  worker:
+    build: { context: ., target: worker }
+    image: harness-worker
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      HEALTH_PORT: 8081
+    # SANDBOX=local starts sandbox containers on the host's Docker (build the image once: pnpm sandbox:build).
+    # Agent commands run only inside those sandboxes; the worker container never executes them (rule 3).
+    # The socket gives the worker control of the host's Docker: with SANDBOX=e2b, delete this mount.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        # The browser calls this URL, so it is baked into the client bundle at build time.
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+    image: harness-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
+    depends_on:
+      api: { condition: service_healthy }
+
+  # Optional: traces (feature 4). Set TRACING=otlp in .env. UI on http://localhost:16686
+  jaeger:
+    image: jaegertracing/jaeger:2.12.0
+    profiles: ["tracing"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${JAEGER_HOST_PORT:-16686}:16686"
+
+  # Optional: local LLM fallback (feature 3). Set LLM_FALLBACK=ollama in .env, then pull the model once:
+  #   docker compose -f docker-compose.prod.yml exec ollama ollama pull qwen2.5:7b
+  ollama:
+    image: ollama/ollama:0.13.0
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollamadata:/root/.ollama
+
+volumes:
+  pgdata:
+  redisdata:
+  temporaldata:
+  ollamadata:

@@ -1,0 +1,15 @@
+# Keep the build context small and secrets out of every image layer.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+.git
+.env
+.env.*
+!.env.example
+.playwright-mcp
+tests/screenshots
+playwright-report
+test-results
+**/*.log

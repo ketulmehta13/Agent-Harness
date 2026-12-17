@@ -17,6 +17,7 @@ const app = createApp({
   events,
   config,
   tokens: tokenSigner(config.jwtSecret),
+  checks: { redis: () => events.ping(), temporal: () => connection.workflowService.getSystemInfo({}) },
 });
 
 const server = app.listen(config.port, () => {

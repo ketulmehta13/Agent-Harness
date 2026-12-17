@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import type { AppDeps } from "./lib/deps.js";
 import { errorHandler, notFound } from "./lib/http.js";
+import { readiness } from "./lib/health.js";
 import { cors, requireAuth } from "./lib/middleware.js";
 import { agentRoutes } from "./routes/agents.js";
 import { authRoutes } from "./routes/auth.js";
@@ -22,7 +23,13 @@ export function createApp(deps: AppDeps): Express {
   app.use("/webhooks", webhookRoutes(deps));
 
   app.use(express.json({ limit: "1mb" }));
+  // Liveness (the process answers) vs readiness (its dependencies answer too). Container health checks
+  // use /health, so a Redis blip doesn't restart the API; load balancers and deploy checks use /health/ready.
   app.get("/health", (_req, res) => void res.json({ ok: true }));
+  app.get("/health/ready", async (_req, res) => {
+    const r = await readiness({ db: () => deps.db.$queryRaw`SELECT 1`, ...deps.checks });
+    res.status(r.ok ? 200 : 503).json(r);
+  });
   app.use("/auth", authRoutes(deps));
 
   const auth = requireAuth(deps.tokens);

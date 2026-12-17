@@ -7,7 +7,7 @@ export interface EventBus {
   subscribe(channel: string, onMessage: (data: string) => void): Promise<Unsubscribe>;
 }
 
-export function redisEventBus(url: string): EventBus & { close(): Promise<void> } {
+export function redisEventBus(url: string): EventBus & { close(): Promise<void>; ping(): Promise<unknown> } {
   // A connection in subscriber mode can't run other commands, so it gets its own.
   const sub = new Redis(url);
   const listeners = new Map<string, Set<(data: string) => void>>();
@@ -35,5 +35,7 @@ export function redisEventBus(url: string): EventBus & { close(): Promise<void> 
     async close() {
       sub.disconnect();
     },
+    // PING is one of the few commands allowed on a connection in subscriber mode.
+    ping: () => sub.ping(),
   };
 }

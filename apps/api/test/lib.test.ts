@@ -3,8 +3,27 @@ import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 import { configFromEnv } from "../src/config.js";
 import { issueTask, verifyGithubSignature } from "../src/lib/github.js";
+import { readiness } from "../src/lib/health.js";
 import { tokenSigner } from "../src/lib/jwt.js";
 import { hashPassword, verifyPassword } from "../src/lib/password.js";
+
+describe("readiness", () => {
+  it("ok only when every probe answers; a failing or hung probe is just 'down' (no error text leaks)", async () => {
+    const r = await readiness(
+      {
+        db: async () => 1,
+        redis: async () => {
+          throw new Error("connect ECONNREFUSED redis://:secret@10.0.0.5:6379");
+        },
+        temporal: () => new Promise(() => {}), // never answers
+      },
+      50,
+    );
+    expect(r).toEqual({ ok: false, checks: { db: "ok", redis: "down", temporal: "down" } });
+    expect(JSON.stringify(r)).not.toContain("secret");
+    expect(await readiness({ db: async () => 1 })).toEqual({ ok: true, checks: { db: "ok" } });
+  });
+});
 
 describe("password", () => {
   it("hashes with a random salt and verifies", async () => {

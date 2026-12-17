@@ -35,6 +35,7 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 
 ## Commands
 - `docker compose up -d` (Postgres pgvector:pg16 + Redis 7; `--profile tracing` adds Jaeger on :16686, use with TRACING=otlp) · `temporal server start-dev`
+- Whole stack in containers: `docker compose -f docker-compose.prod.yml up -d --build` (root `Dockerfile` targets api/worker/web/migrate; `--profile tracing`/`--profile ollama` optional; `*_HOST_PORT` moves ports to run beside the dev stack). API `/health` + `/health/ready`, worker `/health` on `HEALTH_PORT`. Web on Vercel: `apps/web/vercel.json`.
 - `pnpm install` · `pnpm dev` · `pnpm typecheck` · `pnpm lint` · `pnpm test`
 - `pnpm db:migrate` (prisma migrate dev) · `pnpm db:generate`
 - `pnpm demo:e2b [repo-url]` (Phase 2 demo: clone + test a repo in E2B; needs E2B_API_KEY + an LLM key)
