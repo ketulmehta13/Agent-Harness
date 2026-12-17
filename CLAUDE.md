@@ -12,7 +12,7 @@ Owner is a senior full-stack dev (MERN/TS) learning AI infra: explain non-obviou
 ## Stack (don't change without asking)
 TypeScript strict, Node 22+, pnpm workspaces + Turborepo, Temporal TS SDK, E2B (behind `AgentSandbox`), Anthropic SDK + Groq free tier via OpenAI-compatible fetch provider (both behind `LLMProvider`, chosen by `LLM_PROVIDER` in .env), zod, Postgres + Prisma 6 (+pgvector later), Redis pub/sub, Express, Vitest.
 Approved extras: tsx, eslint + typescript-eslint, @types/node. Env via Node's built-in `--env-file` / `process.loadEnvFile` (no dotenv).
-Frontend (Phase 9+): Next.js App Router, Tailwind v4, shadcn/ui, React Bits, MotionSites MCP, motion, lucide-react, TanStack Query, SSE, xterm.js, next-themes. Archly theme spec lives in the original brief.
+Frontend (Phase 9+): Next.js App Router, Tailwind v4, shadcn/ui, React Bits, MotionSites MCP, motion, lucide-react, TanStack Query, SSE, xterm.js, next-themes, react-markdown (agent answers; no raw HTML). Archly theme spec lives in the original brief.
 
 Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Windows builds refuse to load on this machine; used by Temporal's workflow bundler). TypeScript pinned to ~6.0 (typescript-eslint supports <6.1; TS 7 not yet). TS 6 defaults `types` to [], so `types: ["node"]` is set in tsconfig.base.json.
 
