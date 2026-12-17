@@ -4,7 +4,10 @@ import { fileURLToPath } from "node:url";
 import { TASK_QUEUE } from "@harness/shared";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import * as activities from "./activities/index.js";
+import { tracingFromEnv, tracingInterceptor } from "./tracing.js";
 
+// TRACING=otlp|console turns on one span per activity (see tracing.ts); off by default.
+const tracing = tracingFromEnv();
 const address = process.env.TEMPORAL_ADDRESS || "localhost:7233";
 const connection = await NativeConnection.connect({ address });
 
@@ -15,9 +18,12 @@ const worker = await Worker.create({
   // Temporal bundles this entry (webpack + swc) into an isolated, deterministic V8 context.
   workflowsPath: fileURLToPath(new URL("./workflows/index.ts", import.meta.url)),
   activities,
+  ...(tracing ? { interceptors: { activity: [tracingInterceptor(tracing)] } } : {}),
 });
 
-console.log(`[worker] pid ${process.pid} polling "${TASK_QUEUE}" on ${address} (sandbox: ${process.env.SANDBOX || "local"})`);
+console.log(`[worker] pid ${process.pid} polling "${TASK_QUEUE}" on ${address} (sandbox: ${process.env.SANDBOX || "local"}, tracing: ${process.env.TRACING || "off"})`);
 // run() resolves after a graceful shutdown (Ctrl+C / SIGTERM); a hard kill just stops it.
 await worker.run();
 await connection.close();
+// Flush spans still in the batch buffer, so the last steps of a run reach the trace backend.
+await tracing?.shutdown();

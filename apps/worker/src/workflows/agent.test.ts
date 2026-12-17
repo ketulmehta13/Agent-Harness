@@ -11,6 +11,8 @@ import type { Msg, RunEvent, RunRequest, ToolCall } from "@harness/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
+import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
+import { rootSpanIdFor, traceIdFor, tracingInterceptor, tracingWith } from "../tracing.js";
 import type { agentWorkflow, Carried } from "./agent.js";
 import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal, type UserMessage } from "./signals.js";
 
@@ -367,6 +369,39 @@ describe("agentWorkflow", () => {
         env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [cronReq] }),
       );
       expect(log.started[0]!.req.idempotencyKey).toBe("sched-s1-2026-12-15T10:00:00Z");
+    }, 60_000);
+  });
+
+  describe("tracing", () => {
+    it("every activity of a run is a span in one trace, under the startRun root span", async () => {
+      const exporter = new InMemorySpanExporter();
+      const tracing = tracingWith(exporter);
+      const { acts } = fakes([reply([{ id: "b1", name: "bash", input: { command: "ls" } }]), final("done")]);
+      const worker = await Worker.create({
+        connection: env.nativeConnection,
+        taskQueue: "test",
+        workflowBundle,
+        activities: acts,
+        interceptors: { activity: [tracingInterceptor(tracing)] },
+      });
+      const result = await worker.runUntil(async () => {
+        const h = await env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId: "traced-run", args: [req] });
+        return h.result();
+      });
+      expect(result.status).toBe("COMPLETED");
+
+      const spans = exporter.getFinishedSpans();
+      const traceId = traceIdFor("traced-run");
+      expect(spans.every((s) => s.spanContext().traceId === traceId)).toBe(true);
+      const root = spans.find((s) => s.name === "run startRun")!;
+      expect(root.spanContext().spanId).toBe(rootSpanIdFor("traced-run"));
+      expect(spans.filter((s) => s !== root).every((s) => s.parentSpanContext?.spanId === root.spanContext().spanId)).toBe(true);
+
+      const names = new Set(spans.map((s) => s.name));
+      for (const n of ["llm", "tool bash", "saveStep", "finishRun", "publishEvent"]) expect(names).toContain(n);
+      const llm = spans.find((s) => s.name === "llm")!;
+      expect(llm.attributes).toMatchObject({ "llm.model": "fake", "llm.tokens.input": 100, "llm.tokens.output": 10, "harness.workflow_id": "traced-run" });
+      expect(spans.find((s) => s.name === "tool bash")!.attributes).toMatchObject({ "harness.step": 1 });
     }, 60_000);
   });
 
