@@ -12,6 +12,8 @@ const Env = z.object({
   /** The dashboard's origin, the only one CORS allows. */
   WEB_ORIGIN: z.string().default("http://localhost:3000"),
   GITHUB_WEBHOOK_SECRET: optional,
+  /** The old secret, accepted too while a rotation is in progress. Remove it once GitHub uses the new one. */
+  GITHUB_WEBHOOK_SECRET_PREVIOUS: optional,
   /** The agent that handles GitHub webhook runs; runs belong to its owner. */
   GITHUB_WEBHOOK_AGENT_ID: optional,
 });
@@ -31,6 +33,7 @@ export type ApiConfig = {
   port: number;
   webOrigin: string;
   githubWebhookSecret?: string;
+  githubWebhookSecretPrevious?: string;
   githubWebhookAgentId?: string;
   integrations?: Integrations;
 };
@@ -45,6 +48,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     port: e.API_PORT,
     webOrigin: e.WEB_ORIGIN,
     ...(e.GITHUB_WEBHOOK_SECRET ? { githubWebhookSecret: e.GITHUB_WEBHOOK_SECRET } : {}),
+    // A previous secret alone means nothing: there is no rotation without a current secret.
+    ...(e.GITHUB_WEBHOOK_SECRET && e.GITHUB_WEBHOOK_SECRET_PREVIOUS ? { githubWebhookSecretPrevious: e.GITHUB_WEBHOOK_SECRET_PREVIOUS } : {}),
     ...(e.GITHUB_WEBHOOK_AGENT_ID ? { githubWebhookAgentId: e.GITHUB_WEBHOOK_AGENT_ID } : {}),
     integrations: {
       // Same default as the worker's providerFromEnv.

@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "demo:e2b": "tsx --env-file-if-exists=../.env demo-e2b.ts",
     "start-run": "tsx --env-file-if-exists=../.env start-run.ts",
-    "approve-run": "tsx --env-file-if-exists=../.env approve.ts"
+    "approve-run": "tsx --env-file-if-exists=../.env approve.ts",
+    "webhook-secret": "tsx webhook-secret.ts"
   },
   "devDependencies": {
     "typescript": "~6.0.3"

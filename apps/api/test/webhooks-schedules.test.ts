@@ -104,6 +104,27 @@ describe("POST /webhooks/github", () => {
       ctx.config.githubWebhookSecret = secret!;
     }
   });
+
+  describe("secret rotation", () => {
+    const OLD = "old-webhook-secret";
+    const ping = (secret: string, delivery: string) => deliver(ctx, { zen: "hi" }, { event: "ping", delivery, secret });
+
+    it("during the switch accepts the new and the old secret, and nothing else", async () => {
+      ctx.config.githubWebhookSecretPrevious = OLD;
+      try {
+        expect((await ping(WEBHOOK_SECRET, "r-new")).status).toBe(200);
+        expect((await ping(OLD, "r-old")).status).toBe(200);
+        expect((await ping("someone-else", "r-bad")).status).toBe(401);
+      } finally {
+        delete ctx.config.githubWebhookSecretPrevious;
+      }
+    });
+
+    it("after the switch (previous removed) only the new secret is accepted", async () => {
+      expect((await ping(OLD, "r-old-after")).status).toBe(401);
+      expect((await ping(WEBHOOK_SECRET, "r-new-after")).status).toBe(200);
+    });
+  });
 });
 
 describe("/schedules", () => {

@@ -14,6 +14,17 @@ export function verifyGithubSignature(secret: string, rawBody: Buffer, header: s
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/**
+ * Secret rotation: during the switch GitHub may still sign with the old secret (deliveries queued
+ * or retried from before the change), so both are accepted. Returns which one matched, or null.
+ * Once GITHUB_WEBHOOK_SECRET_PREVIOUS is removed, only the current secret is accepted.
+ */
+export function matchGithubSecret(secrets: { current: string; previous?: string | undefined }, rawBody: Buffer, header: string | undefined): "current" | "previous" | null {
+  if (verifyGithubSignature(secrets.current, rawBody, header)) return "current";
+  if (secrets.previous && verifyGithubSignature(secrets.previous, rawBody, header)) return "previous";
+  return null;
+}
+
 const IssueOpened = z.object({
   action: z.literal("opened"),
   issue: z.object({

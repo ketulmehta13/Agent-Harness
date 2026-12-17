@@ -1,7 +1,7 @@
 import express, { Router } from "express";
 import { runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
-import { issueTask, verifyGithubSignature } from "../lib/github.js";
+import { issueTask, matchGithubSecret } from "../lib/github.js";
 import { HttpError } from "../lib/http.js";
 
 /** Mounted before express.json(): the signature is over the raw bytes, so this route parses them itself. */
@@ -12,8 +12,11 @@ export function webhookRoutes(deps: AppDeps): Router {
     const secret = deps.config.githubWebhookSecret;
     if (!secret) throw new HttpError(503, "GitHub webhooks are not configured (GITHUB_WEBHOOK_SECRET)");
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (!verifyGithubSignature(secret, raw, req.get("x-hub-signature-256"))) throw new HttpError(401, "bad signature");
+    const matched = matchGithubSecret({ current: secret, previous: deps.config.githubWebhookSecretPrevious }, raw, req.get("x-hub-signature-256"));
+    if (!matched) throw new HttpError(401, "bad signature");
     const delivery = req.get("x-github-delivery");
+    // Tells the operator GitHub still uses the old secret; when these stop, the rotation is done.
+    if (matched === "previous") console.warn(`[webhook] delivery ${delivery ?? "?"} signed with GITHUB_WEBHOOK_SECRET_PREVIOUS`);
     const event = req.get("x-github-event");
     if (!delivery || !event) throw new HttpError(400, "missing X-GitHub-Delivery or X-GitHub-Event");
 

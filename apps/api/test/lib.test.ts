@@ -86,4 +86,13 @@ describe("config", () => {
     expect(c).toMatchObject({ jwtSecret: "s".repeat(32), port: 4100, webOrigin: "http://localhost:3000" });
     expect(c).not.toHaveProperty("githubWebhookSecret");
   });
+
+  it("reads the previous webhook secret only alongside a current one", () => {
+    const base = { JWT_SECRET: "s".repeat(32) };
+    expect(configFromEnv({ ...base, GITHUB_WEBHOOK_SECRET: "new", GITHUB_WEBHOOK_SECRET_PREVIOUS: "old" })).toMatchObject({
+      githubWebhookSecret: "new",
+      githubWebhookSecretPrevious: "old",
+    });
+    expect(configFromEnv({ ...base, GITHUB_WEBHOOK_SECRET_PREVIOUS: "old" })).not.toHaveProperty("githubWebhookSecretPrevious");
+  });
 });
