@@ -72,9 +72,6 @@ export function Footer() {
           ))}
         </div>
       </div>
-      <div className="mx-auto max-w-6xl border-t px-5 py-5 text-xs text-muted-foreground lg:px-8">
-        Built with Temporal, Next.js and a sandbox per agent.
-      </div>
     </footer>
   );
 }
