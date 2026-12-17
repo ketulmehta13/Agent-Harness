@@ -8,3 +8,4 @@ export { reviewToolCall } from "./review.js";
 export { createSandbox, pauseSandbox, resumeSandbox } from "./sandbox.js";
 export { summarizeHistory } from "./summarize.js";
 export { runTool } from "./tools.js";
+export { notify } from "./notify.js";

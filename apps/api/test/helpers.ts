@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach } from "vitest";
 import { createApp } from "../src/app.js";
 import type { ApiConfig } from "../src/config.js";
 import { tokenSigner } from "../src/lib/jwt.js";
+import type { TelegramApi } from "../src/lib/telegram.js";
 import type { RunControl, ScheduleInput } from "../src/services/control.js";
 import type { EventBus } from "../src/services/events.js";
 import { TEST_DATABASE_URL } from "./db-url.js";
@@ -42,6 +43,17 @@ export function fakeControl() {
   return { control, calls, state };
 }
 
+/** Records what the API would send to Telegram. */
+export function fakeTelegram() {
+  const sent: { op: string; args: unknown[] }[] = [];
+  const api: TelegramApi = {
+    answerCallback: async (...a) => void sent.push({ op: "answerCallback", args: a }),
+    sendMessage: async (...a) => void sent.push({ op: "sendMessage", args: a }),
+    clearButtons: async (...a) => void sent.push({ op: "clearButtons", args: a }),
+  };
+  return { api, sent };
+}
+
 export function fakeBus() {
   const listeners = new Map<string, Set<(d: string) => void>>();
   const bus: EventBus = {
@@ -74,6 +86,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
     base: "",
     control: fakeControl(),
     events: fakeBus(),
+    telegram: fakeTelegram(),
     /** Background work started by requests (webhooks); await before asserting on it. */
     background: [] as Promise<unknown>[],
   };
@@ -88,6 +101,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
       control: new Proxy({} as RunControl, { get: (_t, k) => ctx.control.control[k as keyof RunControl] }),
       events: { subscribe: (c, fn) => ctx.events.bus.subscribe(c, fn) },
       track: (p) => void ctx.background.push(p),
+      telegram: new Proxy({} as TelegramApi, { get: (_t, k) => ctx.telegram.api[k as keyof TelegramApi] }),
     });
     server = app.listen(0);
     await new Promise((r) => server.once("listening", r));
@@ -97,6 +111,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
     await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry" CASCADE`);
     ctx.control = fakeControl();
     ctx.events = fakeBus();
+    ctx.telegram = fakeTelegram();
     ctx.background = [];
   });
   afterAll(async () => {

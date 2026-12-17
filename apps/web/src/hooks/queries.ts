@@ -1,6 +1,6 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport } from "@/lib/api";
+import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
@@ -10,6 +10,7 @@ export const keys = {
   schedules: ["schedules"] as const,
   messages: ["messages"] as const,
   usage: ["usage"] as const,
+  notifications: ["notifications"] as const,
 };
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me") });
@@ -46,6 +47,21 @@ export function useSetBudget() {
     mutationFn: (dailyBudgetUsd: number | null) => api<{ today: BudgetStatus }>("/usage/budget", { method: "PUT", body: { dailyBudgetUsd } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.usage }),
   });
+}
+
+/** poll: while a Telegram link code is out, so "Linked" shows as soon as the bot gets /start. */
+export const useNotifications = (poll = false) =>
+  useQuery({ queryKey: keys.notifications, queryFn: () => api<NotificationSettings>("/me/notifications"), refetchInterval: poll ? 3_000 : false });
+
+export function useNotificationActions() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.notifications });
+  return {
+    setEmail: useMutation({ mutationFn: (email: boolean) => api("/me/notifications", { method: "PUT", body: { email } }), onSuccess: refresh }),
+    link: useMutation({ mutationFn: () => api<TelegramLink>("/me/telegram/link", { method: "POST" }) }),
+    unlink: useMutation({ mutationFn: () => api("/me/telegram", { method: "DELETE" }), onSuccess: refresh }),
+    refresh,
+  };
 }
 
 export function useRunActions(id: string) {

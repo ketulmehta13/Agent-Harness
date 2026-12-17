@@ -6,6 +6,7 @@ import { runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { answerApproval } from "../services/approvals.js";
 import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
 
@@ -134,19 +135,9 @@ export function runRoutes(deps: AppDeps): Router {
 
   r.post("/:id/approvals/:approvalId", async (req, res) => {
     const { approved } = Decision.parse(req.body);
-    const run = await owned(req.params.id!, userId(res));
-    const approval = await db.approval.findFirst({ where: { id: req.params.approvalId!, runId: run.id } });
-    if (!approval) throw notFound("approval");
-    if (approval.status !== "PENDING") throw conflict(`approval already ${approval.status.toLowerCase()}`);
-    if (!(await control.isActive(run.workflowId, run.id))) {
-      await failIfLost(db, control, run);
-      throw conflict("run is not active");
-    }
-    // The approval signal carries only yes/no and applies to whatever is pending, so make sure
-    // that's this approval: a stale click must not approve a different call.
-    const pending = await control.pendingApproval(run.workflowId, run.id);
-    if (pending?.approvalId !== approval.id) throw conflict("the run is not waiting on this approval");
-    await control.answerApproval(run.workflowId, run.id, approved);
+    const uid = userId(res);
+    const run = await owned(req.params.id!, uid);
+    await answerApproval({ db, control }, run, req.params.approvalId!, approved, { userId: uid, via: "web" });
     res.status(202).json({ ok: true });
   });
 

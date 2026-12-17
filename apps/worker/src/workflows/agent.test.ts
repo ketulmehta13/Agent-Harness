@@ -60,6 +60,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     /** The task text each reviewer call judged against. */
     reviewTasks: [] as string[],
     statuses: [] as string[],
+    notified: [] as Parameters<Acts["notify"]>[0][],
     pauses: 0,
     resumes: 0,
   };
@@ -112,6 +113,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     publishEvent: async ({ event }) => void log.events.push(event),
     finishRun: async (f) => void log.finished.push(f),
     setRunStatus: async ({ status }) => void log.statuses.push(status),
+    notify: async (n) => (log.notified.push(n), { sent: [] }),
     pauseSandbox: async () => void log.pauses++,
     resumeSandbox: async () => void log.resumes++,
     reviewToolCall: async ({ task, call }) => {
@@ -197,6 +199,45 @@ describe("agentWorkflow", () => {
     // The sandbox is still handed to finishRun so it gets cleaned up.
     expect(log.finished[0]).toMatchObject({ status: "FAILED", sandboxId: "sbx-1" });
   }, 60_000);
+
+  describe("notifications", () => {
+    it("tells the owner when approval is needed (with the approval id) and when the run finishes", async () => {
+      const { acts, log } = fakes([pushReply, final("pushed")]);
+      const { result } = await run(acts, "wf-notify-approve", async (h) => {
+        await approvalPending(h);
+        await h.signal(approvalSignal, true);
+      });
+      expect(result.status).toBe("COMPLETED");
+      const runId = log.started[0]!.runId;
+      expect(log.notified).toEqual([
+        { runId, kind: "approval_needed", approvalId: "appr-1", action: expect.stringContaining("git_push") },
+        { runId, kind: "run_finished", finalText: "pushed" },
+      ]);
+    }, 60_000);
+
+    it("a failed run reports why; a budget refusal is its own kind", async () => {
+      const failing = fakes([ApplicationFailure.nonRetryable("refused by model", "LLMStopError")]);
+      await run(failing.acts, "wf-notify-fail");
+      expect(failing.log.notified).toEqual([{ runId: failing.log.started[0]!.runId, kind: "run_failed", error: "refused by model" }]);
+
+      const broke = fakes([final()]);
+      broke.acts.startRun = async (s) => {
+        broke.log.started.push(s);
+        throw ApplicationFailure.nonRetryable("Daily budget reached", "BudgetExceeded");
+      };
+      await run(broke.acts, "wf-notify-budget");
+      expect(broke.log.notified).toEqual([{ runId: broke.log.started[0]!.runId, kind: "budget_exceeded", error: "Daily budget reached" }]);
+    }, 60_000);
+
+    it("a stopped run sends nothing", async () => {
+      const { acts, log } = fakes([pushReply]);
+      await run(acts, "wf-notify-stop", async (h) => {
+        await approvalPending(h);
+        await h.signal(stopSignal);
+      });
+      expect(log.notified.map((n) => n.kind)).toEqual(["approval_needed"]);
+    }, 60_000);
+  });
 
   describe("cost and budget", () => {
     it("a run over the daily budget fails at startRun with the budget reason: no sandbox, no model call", async () => {

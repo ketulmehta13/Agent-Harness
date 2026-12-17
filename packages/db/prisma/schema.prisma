@@ -46,6 +46,12 @@ model User {
   passwordHash String
   /// Daily spend cap in USD (UTC day). Null = DAILY_BUDGET_USD from env, or no cap when that is unset too.
   dailyBudgetUsd Float?
+  /// Telegram chat that gets this user's notifications (linked with /start <code> to the bot). Null = not linked.
+  telegramChatId   String?
+  /// One-time code shown in Settings; the bot's /start <code> links the chat. Cleared once used.
+  telegramLinkCode String?  @unique
+  /// Email notifications to the account address (needs SMTP_URL on the server).
+  notifyEmail      Boolean  @default(false)
   createdAt    DateTime @default(now())
   agents       Agent[]
 }
@@ -141,6 +147,9 @@ model Approval {
   status    ApprovalStatus @default(PENDING)
   createdAt DateTime       @default(now())
   decidedAt DateTime?
+  /// Who answered (user id) and how (web | telegram | voice). Null when it timed out or the run was stopped.
+  decidedBy  String?
+  decidedVia String?
 
   @@unique([runId, stepIndex])
   @@index([status])
@@ -211,4 +220,20 @@ model CostEntry {
 
   @@index([userId, createdAt])
   @@index([runId])
+}
+
+/// Sent notifications, one row per (run, kind, approval, channel): makes the notify activity idempotent,
+/// so a retried activity never messages the user twice.
+model Notification {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  userId    String
+  runId     String
+  /// approval_needed | run_finished | run_failed | budget_exceeded
+  kind      String
+  /// telegram | email
+  channel   String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

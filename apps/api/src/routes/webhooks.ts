@@ -3,6 +3,8 @@ import { runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { issueTask, matchGithubSecret } from "../lib/github.js";
 import { HttpError } from "../lib/http.js";
+import { linkCodeExpired, parseTelegramUpdate, telegramSecretMatches, type TelegramApi, type TelegramUpdate } from "../lib/telegram.js";
+import { answerApproval } from "../services/approvals.js";
 
 /** Mounted before express.json(): the signature is over the raw bytes, so this route parses them itself. */
 export function webhookRoutes(deps: AppDeps): Router {
@@ -26,7 +28,62 @@ export function webhookRoutes(deps: AppDeps): Router {
     deps.track?.(work);
   });
 
+  // Telegram: /start <code> links a chat to a user; Approve/Reject buttons answer approvals.
+  // Authenticated by the secret Telegram echoes back, not a JWT. Always 200 once authenticated: any
+  // other status makes Telegram redeliver the same update, again and again.
+  r.post("/telegram", express.json({ limit: "1mb" }), async (req, res) => {
+    const tg = deps.config.telegram;
+    if (!tg?.webhookSecret || !deps.telegram) throw new HttpError(503, "Telegram is not configured (TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET)");
+    if (!telegramSecretMatches(tg.webhookSecret, req.get("x-telegram-bot-api-secret-token"))) throw new HttpError(401, "bad secret");
+    const update = parseTelegramUpdate(req.body);
+    if (update) {
+      try {
+        await handleTelegram(deps, deps.telegram, update);
+      } catch (err) {
+        console.error("[telegram] update failed:", err instanceof Error ? err.message : err);
+      }
+    }
+    res.json({ ok: true });
+  });
+
   return r;
+}
+
+async function handleTelegram(deps: AppDeps, tg: TelegramApi, u: TelegramUpdate): Promise<void> {
+  const { db } = deps;
+  if (u.type === "start") {
+    const user = u.code ? await db.user.findUnique({ where: { telegramLinkCode: u.code } }) : null;
+    if (!user || linkCodeExpired(u.code!)) {
+      await tg.sendMessage(u.chatId, "To get notifications here, open Settings > Notifications in the dashboard and press Link Telegram.");
+      return;
+    }
+    // One chat per user, one user per chat: a chat linked before moves to this user.
+    await db.$transaction([
+      db.user.updateMany({ where: { telegramChatId: u.chatId, id: { not: user.id } }, data: { telegramChatId: null } }),
+      db.user.update({ where: { id: user.id }, data: { telegramChatId: u.chatId, telegramLinkCode: null } }),
+    ]);
+    await tg.sendMessage(u.chatId, `Linked to ${user.email}. You'll get approval requests and run results here.`);
+    return;
+  }
+
+  // The button press counts only from the chat linked to the run's owner: the callback data alone
+  // (an approval id) is not proof of anything.
+  const approval = await db.approval.findUnique({ where: { id: u.approvalId }, include: { run: true } });
+  const owner = approval ? await db.user.findUnique({ where: { id: approval.run.userId }, select: { telegramChatId: true } }) : null;
+  if (!approval || !owner || owner.telegramChatId !== u.chatId) {
+    await tg.answerCallback(u.callbackId, "This chat can't answer that approval.");
+    return;
+  }
+  try {
+    await answerApproval(deps, approval.run, approval.id, u.approved, { userId: approval.run.userId, via: "telegram" });
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+    await tg.answerCallback(u.callbackId, `Not applied: ${err.message}.`);
+    await tg.clearButtons(u.chatId, u.messageId).catch(() => undefined);
+    return;
+  }
+  await tg.answerCallback(u.callbackId, u.approved ? "Approved." : "Rejected.");
+  await tg.clearButtons(u.chatId, u.messageId).catch(() => undefined);
 }
 
 async function handleDelivery(deps: AppDeps, event: string, delivery: string, raw: Buffer): Promise<void> {

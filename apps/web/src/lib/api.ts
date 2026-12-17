@@ -67,6 +67,12 @@ export type Me = {
   integrations: { llmProvider: "groq" | "claude"; groq: boolean; anthropic: boolean; e2b: boolean; sandbox: "local" | "e2b"; githubWebhook: boolean } | null;
 };
 /** Today's spend against the daily budget (UTC day). dailyBudgetUsd null = no cap. */
+/** GET /me/notifications: "available" = set up on the server; linked/enabled = the user's choice. */
+export type NotificationSettings = {
+  telegram: { available: boolean; linked: boolean; botUsername: string | null };
+  email: { available: boolean; enabled: boolean; address: string };
+};
+export type TelegramLink = { code: string; url: string | null; expiresAt: string };
 export type BudgetStatus = { spentTodayUsd: number; dailyBudgetUsd: number | null; exceeded: boolean; resetsAt: string };
 /** GET /usage: spend from the cost ledger (every paid model call, including reviewer and housekeeping calls). */
 export type UsageReport = {

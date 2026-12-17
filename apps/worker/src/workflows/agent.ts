@@ -14,11 +14,13 @@
 // next tool call resumes it. With no message for THREAD_TTL_HOURS the run completes.
 import {
   ActivityFailure,
+  ApplicationFailure,
   condition,
   ContinueAsNew,
   continueAsNew,
   executeChild,
   log,
+  patched,
   proxyActivities,
   setHandler,
   workflowInfo,
@@ -128,6 +130,11 @@ const reviewer = proxyActivities<typeof activities>({
   heartbeatTimeout: "30 seconds",
   retry: { maximumAttempts: 3, initialInterval: "2 seconds", backoffCoefficient: 2 },
 });
+// Notifications are best effort (notify never throws): short timeout, few retries.
+const notifier = proxyActivities<typeof activities>({
+  startToCloseTimeout: "30 seconds",
+  retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
+});
 const tools = proxyActivities<typeof activities>({
   startToCloseTimeout: "5 minutes",
   heartbeatTimeout: "30 seconds",
@@ -189,12 +196,32 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     }
   };
 
-  const finish = async (status: RunResult["status"], extra: { finalText?: string; error?: string }): Promise<RunResult> => {
+  /**
+   * Tells the owner (Telegram / email, if they turned it on). Helpers work for their parent, which reports.
+   * patched(): workflows started before notifications existed replay without the new activity call.
+   */
+  const tell = async (n: Omit<Parameters<typeof activities.notify>[0], "runId">) => {
+    if (helper || !patched("notify-v1")) return;
+    try {
+      await notifier.notify({ runId, ...n });
+    } catch {
+      /* notify never throws; this only covers a lost worker after the retries */
+    }
+  };
+
+  const finish = async (
+    status: RunResult["status"],
+    extra: { finalText?: string; error?: string },
+    opts: { budget?: boolean; thread?: boolean } = {},
+  ): Promise<RunResult> => {
     if (extra.error !== undefined) {
       await emit({ type: "message", text: status === "CANCELLED" ? `Run stopped: ${extra.error}` : `Run failed: ${extra.error}` });
     }
     await db.finishRun({ runId, status, usage, costUsd: cost, ...extra, ...(sandboxId && !helper ? { sandboxId } : {}) });
     await emit({ type: "status", status });
+    // A chat thread's answers are read live; only one-off runs (api, cron, webhook) report finishing.
+    if (status === "COMPLETED" && !opts.thread) await tell({ kind: "run_finished", ...(extra.finalText ? { finalText: extra.finalText } : {}) });
+    if (status === "FAILED") await tell({ kind: opts.budget ? "budget_exceeded" : "run_failed", ...(extra.error ? { error: extra.error } : {}) });
     return { status, ...extra, steps: step, usage, costUsd: cost };
   };
 
@@ -215,6 +242,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     waiting = w;
     await emit({ type: "status", status: "WAITING_APPROVAL" });
     await emit({ type: "approval_needed", approvalId, action: describeCall(call) });
+    await tell({ kind: "approval_needed", approvalId, action: describeCall(call) });
 
     const t0 = Date.now();
     // condition() is a durable timer: a worker restart mid-wait resumes the same wait, not a new one.
@@ -527,7 +555,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         if (inbox.length === 0) {
           const woke = await idle(res.text);
           if (woke === "stop") return await finish("CANCELLED", { error: "stopped by user" });
-          if (woke === "expired") return await finish("COMPLETED", { finalText: res.text });
+          if (woke === "expired") return await finish("COMPLETED", { finalText: res.text }, { thread: true });
         }
         turnStart = step; // a new turn gets the full step budget
         continue;
@@ -581,7 +609,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   } catch (err) {
     // continueAsNew works by throwing; it is the hand-off to the next run, not a failure.
     if (err instanceof ContinueAsNew) throw err;
-    return await finish("FAILED", { error: failureMessage(err) });
+    return await finish("FAILED", { error: failureMessage(err) }, { budget: isBudgetRefusal(err) });
   }
 }
 
@@ -589,6 +617,11 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
 function describeCall(call: ToolCall): string {
   const input = JSON.stringify(call.input);
   return `${call.name} ${input.length > 500 ? `${input.slice(0, 500)}…` : input}`;
+}
+
+/** startRun refused the run: the owner's daily budget is used up (feature 5). */
+function isBudgetRefusal(err: unknown): boolean {
+  return err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.type === "BudgetExceeded";
 }
 
 /** Activity failures wrap the real error as `cause`; surface that, not "Activity task failed". */

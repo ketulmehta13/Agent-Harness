@@ -4,6 +4,7 @@ import { prisma } from "@harness/db";
 import { createApp } from "./app.js";
 import { configFromEnv } from "./config.js";
 import { tokenSigner } from "./lib/jwt.js";
+import { telegramApi } from "./lib/telegram.js";
 import { redisEventBus } from "./services/events.js";
 import { temporalControl } from "./services/temporal.js";
 
@@ -17,12 +18,14 @@ const app = createApp({
   events,
   config,
   tokens: tokenSigner(config.jwtSecret),
+  ...(config.telegram ? { telegram: telegramApi(config.telegram.botToken) } : {}),
   checks: { redis: () => events.ping(), temporal: () => connection.workflowService.getSystemInfo({}) },
 });
 
 const server = app.listen(config.port, () => {
   console.log(`[api] listening on http://localhost:${config.port} (CORS origin ${config.webOrigin})`);
   if (!config.githubWebhookSecret) console.log("[api] GITHUB_WEBHOOK_SECRET unset: /webhooks/github answers 503");
+  if (config.telegram && !config.telegram.webhookSecret) console.log("[api] TELEGRAM_WEBHOOK_SECRET unset: /webhooks/telegram answers 503");
 });
 
 // Close cleanly on Ctrl+C so open SSE streams end and connections are released.

@@ -16,6 +16,12 @@ const Env = z.object({
   GITHUB_WEBHOOK_SECRET_PREVIOUS: optional,
   /** The agent that handles GitHub webhook runs; runs belong to its owner. */
   GITHUB_WEBHOOK_AGENT_ID: optional,
+  /** Telegram bot (notifications + approve/reject from the chat). The token stays server-side. */
+  TELEGRAM_BOT_TOKEN: optional,
+  /** Sent back by Telegram in X-Telegram-Bot-Api-Secret-Token; set the same value with setWebhook. */
+  TELEGRAM_WEBHOOK_SECRET: optional,
+  /** The bot's @username without the @, for the "open in Telegram" link. */
+  TELEGRAM_BOT_USERNAME: optional,
 });
 
 /** Which integrations are set up: booleans only. Key values never leave the server (rule 4). */
@@ -35,6 +41,9 @@ export type ApiConfig = {
   githubWebhookSecret?: string;
   githubWebhookSecretPrevious?: string;
   githubWebhookAgentId?: string;
+  telegram?: { botToken: string; webhookSecret?: string; botUsername?: string };
+  /** The worker sends email (SMTP_URL is set); the API only needs to know whether to offer it. */
+  emailNotifications?: boolean;
   integrations?: Integrations;
 };
 
@@ -51,6 +60,16 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     // A previous secret alone means nothing: there is no rotation without a current secret.
     ...(e.GITHUB_WEBHOOK_SECRET && e.GITHUB_WEBHOOK_SECRET_PREVIOUS ? { githubWebhookSecretPrevious: e.GITHUB_WEBHOOK_SECRET_PREVIOUS } : {}),
     ...(e.GITHUB_WEBHOOK_AGENT_ID ? { githubWebhookAgentId: e.GITHUB_WEBHOOK_AGENT_ID } : {}),
+    ...(e.TELEGRAM_BOT_TOKEN
+      ? {
+          telegram: {
+            botToken: e.TELEGRAM_BOT_TOKEN,
+            ...(e.TELEGRAM_WEBHOOK_SECRET ? { webhookSecret: e.TELEGRAM_WEBHOOK_SECRET } : {}),
+            ...(e.TELEGRAM_BOT_USERNAME ? { botUsername: e.TELEGRAM_BOT_USERNAME.replace(/^@/, "") } : {}),
+          },
+        }
+      : {}),
+    emailNotifications: isSet(env.SMTP_URL),
     integrations: {
       // Same default as the worker's providerFromEnv.
       llmProvider: env.LLM_PROVIDER === "claude" || (!env.LLM_PROVIDER && !isSet(env.GROQ_API_KEY)) ? "claude" : "groq",

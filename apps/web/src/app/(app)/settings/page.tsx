@@ -4,6 +4,7 @@ import { Check, LogOut, Minus } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { BudgetForm } from "@/components/app/budget-form";
+import { NotificationsForm } from "@/components/app/notifications-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -104,6 +105,9 @@ export default function SettingsPage() {
         </Section>
         <Section id="budget" title="Daily budget" description="A spending cap across all your runs, reset at 00:00 UTC.">
           <BudgetForm />
+        </Section>
+        <Section id="notifications" title="Notifications" description="Hear about approvals and finished runs away from the dashboard.">
+          <NotificationsForm />
         </Section>
         <Section title="Theme" description="Light by default. System follows your device.">
           <Tabs value={theme ?? "light"} onValueChange={setTheme}>
