@@ -4,6 +4,7 @@ import { useState } from "react";
 import { formatDuration, unwrapUntrusted } from "@/lib/format";
 import type { TimelineItem, ToolItem } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
+import { Markdown } from "../markdown";
 import { ToolBadge } from "../status";
 
 export function Timeline({ items, running }: { items: TimelineItem[]; running: boolean }) {
@@ -33,7 +34,7 @@ function Thought({ text, step }: { text: string; step: number }) {
       <Sparkles className="mt-0.5 size-4 shrink-0 text-primary" />
       <div className="min-w-0 space-y-1">
         <p className="text-xs text-muted-foreground">Step {step}</p>
-        <p className="whitespace-pre-wrap break-words">{text}</p>
+        <Markdown text={text} />
       </div>
     </div>
   );

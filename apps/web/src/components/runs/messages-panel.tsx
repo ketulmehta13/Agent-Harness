@@ -1,5 +1,6 @@
 import { MessageSquare } from "lucide-react";
 import { timeAgo } from "@/lib/format";
+import { Markdown } from "../markdown";
 
 /** send_to_user output: the only thing the agent addresses to the user. */
 export function MessagesPanel({ messages }: { messages: { key: string; text: string; at?: string }[] }) {
@@ -15,7 +16,7 @@ export function MessagesPanel({ messages }: { messages: { key: string; text: str
     <ul className="space-y-3">
       {messages.map((m) => (
         <li key={m.key} className="rounded-lg border bg-card p-3 animate-in-up">
-          <p className="whitespace-pre-wrap break-words">{m.text}</p>
+          <Markdown text={m.text} />
           {m.at && <p className="mt-2 text-xs text-muted-foreground">{timeAgo(m.at)}</p>}
         </li>
       ))}
