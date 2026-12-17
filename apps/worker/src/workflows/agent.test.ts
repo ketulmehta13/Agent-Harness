@@ -440,8 +440,34 @@ describe("agentWorkflow", () => {
       expect(log.pauses).toBe(2);
       expect(log.statuses).toEqual(["IDLE", "RUNNING", "IDLE"]);
       expect(log.llmInputs[2]!.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("now step two") });
+      // Nothing was skipped, so no harness note.
+      expect(log.llmInputs[2]!.at(-1)).toMatchObject({ content: expect.not.stringContaining("Harness note") });
       expect(log.finished).toHaveLength(1);
       expect(log.finished[0]).toMatchObject({ status: "COMPLETED", sandboxId: "sbx-1" });
+    }, 60_000);
+
+    it("after a blocked call, the next message says earlier blocks applied only to those calls", async () => {
+      const reviewOn = { policy: { risks: { bash: "review" as const }, blocked: [], review: true } };
+      const { acts, log } = fakes([toolReply(1), final("a1"), toolReply(2), final("a2")], {
+        config: reviewOn,
+        review: (c) => ((c.input as { command: string }).command === "echo 1" ? "block" : "allow"),
+      });
+      await run(
+        acts,
+        "wf-thread-note",
+        async (h) => {
+          await until(() => log.statuses.includes("IDLE"));
+          await h.signal(messageSignal, { text: "try again please" });
+          await until(() => log.tools.length === 1);
+        },
+        startThread,
+      );
+      const msg = log.llmInputs[2]!.at(-1);
+      expect(msg).toMatchObject({ role: "user", content: expect.stringContaining("try again please") });
+      expect(msg).toMatchObject({ content: expect.stringContaining("Harness note: tool calls that were not run earlier applied only to those calls") });
+      // The note loosens nothing: the new call was still reviewed (and allowed) before it ran.
+      expect(log.reviews).toEqual(["bash:block", "bash:allow"]);
+      expect(log.tools.map((t) => t.call.id)).toEqual(["c2"]);
     }, 60_000);
 
     it("the reviewer judges a follow-up message against that message, not only the first task", async () => {

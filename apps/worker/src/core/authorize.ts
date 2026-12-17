@@ -42,6 +42,13 @@ export function notRunResult(name: string, reason: NotRunReason, detail?: string
   return `Not run: ${name} was not executed because ${why}. Do not retry it or achieve the same effect another way. Continue without it, or finish and explain what is left to do.`;
 }
 
+/**
+ * Added to the next user message after a call was not run. Loosens nothing: every new call still
+ * goes through the policy, the reviewer and approvals; it only stops the model refusing on its own.
+ */
+export const SKIPS_ARE_PAST =
+  "(Harness note: tool calls that were not run earlier applied only to those calls. Treat this message as a new request and attempt what it asks; every new tool call is checked again.)";
+
 function commandOf(input: unknown): string {
   return typeof input === "object" && input !== null && typeof (input as { command?: unknown }).command === "string"
     ? (input as { command: string }).command

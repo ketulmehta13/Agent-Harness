@@ -28,7 +28,7 @@ import type { RunEvent, RunRequest, ToolCall, ToolResult } from "@harness/shared
 import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
 import type { ToolOutcome } from "../tools/execute.js";
-import { authorize, notRunResult, type Decision, type NotRunReason } from "../core/authorize.js";
+import { authorize, notRunResult, SKIPS_ARE_PAST, type Decision, type NotRunReason } from "../core/authorize.js";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import {
   addUsage,
@@ -73,6 +73,8 @@ export type Carried = {
   sandboxPaused?: boolean;
   /** A thread's latest user message: the request the reviewer judges tool calls against. */
   lastMessage?: string;
+  /** A tool call was not run (blocked/rejected/timed out) since the last user message. */
+  skippedSinceMessage?: boolean;
 };
 
 /** Set when this run is a helper started by spawn_helper. */
@@ -153,6 +155,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   let turnStart = carried?.turnStart ?? 0;
   let sandboxPaused = carried?.sandboxPaused ?? false;
   let lastMessage = carried?.lastMessage;
+  let skippedSinceMessage = carried?.skippedSinceMessage ?? false;
 
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
   const inbox: string[] = [...(carried?.inbox ?? [])];
@@ -191,6 +194,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   /** Records a tool call that did not run, so the Step log and the model both see why. */
   const skipTool = async (call: ToolCall, idx: number, reason: NotRunReason, detail?: string): Promise<ToolOutcome> => {
     const out: ToolOutcome = { output: notRunResult(call.name, reason, detail), isError: true, durationMs: 0 };
+    skippedSinceMessage = true;
     await db.saveStep({ runId, index: idx, kind: "tool", name: call.name, input: { id: call.id, input: call.input }, output: out, durationMs: 0 });
     return out;
   };
@@ -415,6 +419,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         turnStart,
         sandboxPaused,
         ...(lastMessage !== undefined ? { lastMessage } : {}),
+        ...(skippedSinceMessage ? { skippedSinceMessage } : {}),
         sandboxId: activeSandboxId,
         system,
         config,
@@ -444,7 +449,11 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         // Appended, never inserted earlier: history stays append-only for the prompt cache (rule 9).
         const text = inbox.splice(0).join("\n\n");
         lastMessage = text;
-        history.push({ role: "user", content: stamp(`Message from the user while you were working:\n${text}`, Date.now()) });
+        // A "Not run ... do not retry" result reads to the model like a standing rule, and in a
+        // long-lived thread it then refuses later requests outright. Scope it back to those calls.
+        const note = skippedSinceMessage ? `\n\n${SKIPS_ARE_PAST}` : "";
+        skippedSinceMessage = false;
+        history.push({ role: "user", content: stamp(`Message from the user while you were working:\n${text}${note}`, Date.now()) });
         await emit({ type: "message", text: `user: ${text}` });
       }
 
