@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunRequest } from "@harness/shared";
+import { LOST_ERROR } from "../src/services/reconcile.js";
 import { call, insertRun, setupApi, signUp, type Ctx } from "./helpers.js";
 
 const ctx = setupApi();
@@ -163,6 +164,46 @@ describe("signals", () => {
   });
 });
 
+// The workflow writes a run's final status itself; if Temporal loses it (dev server restarted in
+// memory, terminated in the UI), the API marks the run FAILED the next time it's read.
+describe("runs whose workflow is gone", () => {
+  it("are marked FAILED on read, with their pending approvals cancelled", async () => {
+    const { token, userId } = await signUp(ctx);
+    await insertRun(ctx, userId, { id: "r1", status: "WAITING_APPROVAL" });
+    await ctx.db.approval.create({ data: { id: "ap1", runId: "r1", stepIndex: 3, tool: "git_push" } });
+    ctx.control.state.active = false;
+
+    const one = await call(ctx, "GET", "/runs/r1", { token });
+    expect(one.body).toMatchObject({ status: "FAILED", error: LOST_ERROR, finishedAt: expect.any(String) });
+    expect(one.body.approvals[0]).toMatchObject({ id: "ap1", status: "CANCELLED" });
+    const list = await call(ctx, "GET", "/runs", { token });
+    expect(list.body.items[0]).toMatchObject({ id: "r1", status: "FAILED" });
+  });
+
+  it("show up as FAILED in the list too, and a message to them is a 409", async () => {
+    const { token, userId } = await signUp(ctx);
+    await insertRun(ctx, userId, { id: "r1" });
+    await insertRun(ctx, userId, { id: "r2", status: "COMPLETED" });
+    ctx.control.state.active = false;
+
+    const list = await call(ctx, "GET", "/runs", { token });
+    const byId = Object.fromEntries(list.body.items.map((r: { id: string; status: string }) => [r.id, r.status]));
+    expect(byId).toEqual({ r1: "FAILED", r2: "COMPLETED" }); // finished runs are never touched
+    const msg = await call(ctx, "POST", "/runs/r1/messages", { token, body: { text: "hello?" } });
+    expect(msg.status).toBe(409);
+  });
+
+  it("are left alone when Temporal can't be asked (never marks on doubt)", async () => {
+    const { token, userId } = await signUp(ctx);
+    await insertRun(ctx, userId, { id: "r1" });
+    ctx.control.control.isActive = async () => {
+      throw new Error("temporal unreachable");
+    };
+    expect((await call(ctx, "GET", "/runs/r1", { token })).body).toMatchObject({ status: "RUNNING", error: null });
+    expect((await call(ctx, "GET", "/runs", { token })).body.items[0]).toMatchObject({ status: "RUNNING" });
+  });
+});
+
 describe("GET /runs/:id/stream (SSE)", () => {
   /** Reads the stream until it ends (or times out), returning the `data:` payloads. */
   async function readStream(res: Response, onFirst?: () => void, timeoutMs = 5_000) {
@@ -213,6 +254,14 @@ describe("GET /runs/:id/stream (SSE)", () => {
     await insertRun(ctx, userId, { id: "r1", status: "COMPLETED" });
     const res = await fetch(`${ctx.base}/runs/r1/stream?access_token=${token}`); // EventSource style
     expect(await readStream(res)).toEqual([{ type: "status", status: "COMPLETED" }]);
+  });
+
+  it("a run whose workflow is gone gets FAILED at once instead of waiting forever", async () => {
+    const { token, userId } = await signUp(ctx);
+    await insertRun(ctx, userId, { id: "r1" });
+    ctx.control.state.active = false;
+    const res = await fetch(`${ctx.base}/runs/r1/stream?access_token=${token}`);
+    expect(await readStream(res)).toEqual([{ type: "status", status: "FAILED" }]);
   });
 
   it("needs auth and ownership", async () => {

@@ -5,6 +5,7 @@ import { runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
 
 // Keys and thread ids become part of Temporal workflow ids: keep them short and plain.
@@ -45,7 +46,10 @@ export function runRoutes(deps: AppDeps): Router {
   /** Signals only make sense while that exact execution runs. */
   const active = async (id: string, uid: string) => {
     const run = await owned(id, uid);
-    if (!(await control.isActive(run.workflowId, run.id))) throw conflict(`run is not active (status ${run.status})`);
+    if (!(await control.isActive(run.workflowId, run.id))) {
+      const lost = await failIfLost(db, control, run);
+      throw conflict(`run is not active (status ${lost ? "FAILED" : run.status})`);
+    }
     return run;
   };
 
@@ -89,20 +93,29 @@ export function runRoutes(deps: AppDeps): Router {
       // separately: SQL's NOT (NULL LIKE ...) is NULL, which would drop unnamed rows. One COUNT, no N+1.
       include: { _count: { select: { steps: { where: { kind: "llm", OR: [{ name: null }, { NOT: HOUSEKEEPING }] } } } } },
     });
-    const items = rows.slice(0, q.limit).map(({ _count, ...run }) => ({ ...run, stepCount: _count.steps }));
+    const page = rows.slice(0, q.limit);
+    const lost = await failLostRuns(db, control, page);
+    const items = page.map(({ _count, ...run }) => ({
+      ...run,
+      ...(lost.has(run.id) ? { status: "FAILED" as const, error: LOST_ERROR } : {}),
+      stepCount: _count.steps,
+    }));
     res.json({ items, nextCursor: rows.length > q.limit ? items.at(-1)!.id : null });
   });
 
   r.get("/:id", async (req, res) => {
-    const run = await db.run.findFirst({
-      where: { id: req.params.id!, userId: userId(res) },
-      include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } },
-        // For the dashboard header ("step x/max", agent name) in the same request.
-        agent: { select: { id: true, name: true, model: true, maxSteps: true } },
-      },
-    });
+    const load = () =>
+      db.run.findFirst({
+        where: { id: req.params.id!, userId: userId(res) },
+        include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } },
+          // For the dashboard header ("step x/max", agent name) in the same request.
+          agent: { select: { id: true, name: true, model: true, maxSteps: true } },
+        },
+      });
+    const run = await load();
     if (!run) throw notFound("run");
-    res.json(run);
+    // Lost workflow: reload, so the status and the cancelled approvals both show.
+    res.json((await failIfLost(db, control, run)) ? await load() : run);
   });
 
   r.get("/:id/stream", streamRun(deps));
@@ -120,7 +133,10 @@ export function runRoutes(deps: AppDeps): Router {
     const approval = await db.approval.findFirst({ where: { id: req.params.approvalId!, runId: run.id } });
     if (!approval) throw notFound("approval");
     if (approval.status !== "PENDING") throw conflict(`approval already ${approval.status.toLowerCase()}`);
-    if (!(await control.isActive(run.workflowId, run.id))) throw conflict("run is not active");
+    if (!(await control.isActive(run.workflowId, run.id))) {
+      await failIfLost(db, control, run);
+      throw conflict("run is not active");
+    }
     // The approval signal carries only yes/no and applies to whatever is pending, so make sure
     // that's this approval: a stale click must not approve a different call.
     const pending = await control.pendingApproval(run.workflowId, run.id);
