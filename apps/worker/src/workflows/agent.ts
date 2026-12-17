@@ -71,6 +71,8 @@ export type Carried = {
   turnStart?: number;
   /** The sandbox was paused while the thread was idle and must be resumed before the next tool call. */
   sandboxPaused?: boolean;
+  /** A thread's latest user message: the request the reviewer judges tool calls against. */
+  lastMessage?: string;
 };
 
 /** Set when this run is a helper started by spawn_helper. */
@@ -150,6 +152,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   let waitedMs = carried?.waitedMs ?? 0;
   let turnStart = carried?.turnStart ?? 0;
   let sandboxPaused = carried?.sandboxPaused ?? false;
+  let lastMessage = carried?.lastMessage;
 
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
   const inbox: string[] = [...(carried?.inbox ?? [])];
@@ -285,7 +288,10 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
      */
     const reviewCall = async (call: ToolCall): Promise<{ decision: Exclude<Decision, "review">; reason: string }> => {
       try {
-        const r = await reviewer.reviewToolCall({ task: req.task, call });
+        // In a thread each message is a new request: judging against only the first one blocks
+        // legitimate follow-ups ("append to the file" when the first message said "create it").
+        const task = lastMessage ? `Current request (latest user message):\n${lastMessage}\n\nOriginal task:\n${req.task}` : req.task;
+        const r = await reviewer.reviewToolCall({ task, call });
         addUsage(usage, r.usage);
         cost += r.costUsd;
         await emit({ type: "review", tool: call.name, verdict: r.verdict, reason: r.reason });
@@ -408,6 +414,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         waitedMs,
         turnStart,
         sandboxPaused,
+        ...(lastMessage !== undefined ? { lastMessage } : {}),
         sandboxId: activeSandboxId,
         system,
         config,
@@ -436,6 +443,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       if (inbox.length > 0) {
         // Appended, never inserted earlier: history stays append-only for the prompt cache (rule 9).
         const text = inbox.splice(0).join("\n\n");
+        lastMessage = text;
         history.push({ role: "user", content: stamp(`Message from the user while you were working:\n${text}`, Date.now()) });
         await emit({ type: "message", text: `user: ${text}` });
       }

@@ -55,6 +55,8 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     summaries: [] as Parameters<Acts["summarizeHistory"]>[0][],
     memoryPasses: [] as Parameters<Acts["memoryPass"]>[0][],
     reviews: [] as string[],
+    /** The task text each reviewer call judged against. */
+    reviewTasks: [] as string[],
     statuses: [] as string[],
     pauses: 0,
     resumes: 0,
@@ -110,7 +112,8 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     setRunStatus: async ({ status }) => void log.statuses.push(status),
     pauseSandbox: async () => void log.pauses++,
     resumeSandbox: async () => void log.resumes++,
-    reviewToolCall: async ({ call }) => {
+    reviewToolCall: async ({ task, call }) => {
+      log.reviewTasks.push(task);
       const v = opts.review?.(call) ?? "allow";
       if (v instanceof Error) throw v;
       log.reviews.push(`${call.name}:${v}`);
@@ -439,6 +442,25 @@ describe("agentWorkflow", () => {
       expect(log.llmInputs[2]!.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("now step two") });
       expect(log.finished).toHaveLength(1);
       expect(log.finished[0]).toMatchObject({ status: "COMPLETED", sandboxId: "sbx-1" });
+    }, 60_000);
+
+    it("the reviewer judges a follow-up message against that message, not only the first task", async () => {
+      const reviewOn = { policy: { risks: { bash: "review" as const }, blocked: [], review: true } };
+      const { acts, log } = fakes([toolReply(1), final("a1"), toolReply(2), final("a2")], { config: reviewOn });
+      await run(
+        acts,
+        "wf-thread-review",
+        async (h) => {
+          await until(() => log.statuses.includes("IDLE"));
+          await h.signal(messageSignal, { text: 'append "second note" to notes.txt' });
+          await until(() => log.reviewTasks.length === 2);
+        },
+        startThread,
+      );
+      // First turn: only the task. Follow-up: the latest message first, the original task as background.
+      expect(log.reviewTasks[0]).toBe("do it");
+      expect(log.reviewTasks[1]).toBe('Current request (latest user message):\nappend "second note" to notes.txt\n\nOriginal task:\ndo it');
+      expect(log.tools.map((t) => t.index)).toHaveLength(2);
     }, 60_000);
 
     it("a stop while idle cancels the thread", async () => {

@@ -2,6 +2,7 @@ import type { AgentSandbox } from "@harness/sandbox";
 import type { ToolCall } from "@harness/shared";
 import { z } from "zod";
 import { truncateForModel } from "../lib/truncate.js";
+import { toToolSchema } from "./schema.js";
 import type { AnyTool, ToolCtx } from "./types.js";
 
 export type ToolOutcome = { output: string; isError: boolean; durationMs: number };
@@ -30,7 +31,9 @@ export async function executeToolCall(
     // Re-validate even with strict tool schemas: zod is the source of truth, the model is untrusted.
     const parsed = tool.schema.safeParse(call.input);
     if (!parsed.success) {
-      output = `Invalid input for ${call.name}:\n${z.prettifyError(parsed.error)}`;
+      // The prompt lists tools by name only, so a model that skipped get_tool_details guesses
+      // parameter names. Showing the schema here lets it fix the call in one step.
+      output = `Invalid input for ${call.name}:\n${z.prettifyError(parsed.error)}\nExpected input (JSON Schema): ${JSON.stringify(toToolSchema(tool).inputSchema)}`;
       isError = true;
     } else {
       try {

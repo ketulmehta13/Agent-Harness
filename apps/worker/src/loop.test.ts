@@ -60,6 +60,8 @@ describe("runAgentLoop", () => {
     expect(toolMsg.results.every((r) => r.isError)).toBe(true);
     expect(toolMsg.results[0]!.output).toContain("Unknown tool");
     expect(toolMsg.results[1]!.output).toContain("Invalid input");
+    // The error carries the real schema, so the model can fix `cmd` -> `command` without get_tool_details.
+    expect(toolMsg.results[1]!.output).toMatch(/Expected input \(JSON Schema\): \{.*"command"/);
   });
 
   it("reports tool exceptions as error results", async () => {
