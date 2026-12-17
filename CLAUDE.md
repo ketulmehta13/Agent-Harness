@@ -49,4 +49,6 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 
 ## Phase log
 Phase docs live outside the repo in `C:\Users\ketul\Documents\Agent-Harness-docs\` (phase-0.md … phase-10.md done; crash-test.md and frontend-components.md there too).
-Git: no Claude co-author/attribution lines in commits or PRs.
+## Git rules
+- Never add "Co-Authored-By", "Generated with Claude Code", "Claude-Session", or any other AI attribution, trailer, footer or emoji credit to commits, PR titles, PR descriptions, code comments, README or any repo text.
+- Write commit messages as plain conventional commits (feat:, fix:, docs:, test:, refactor:, chore:) with a short summary and an optional body. No trailers.
