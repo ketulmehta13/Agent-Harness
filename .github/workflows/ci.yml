@@ -1,0 +1,115 @@
+# Every push and PR to main: typecheck, lint, and the full Vitest suite (unit tests, API tests against a
+# real Postgres + Redis, and the Temporal workflow tests with mocked LLM and sandbox). No LLM keys here:
+# every model call in these tests is a fake (Groq quota rule).
+# Live evals (real model, real sandbox) run only when started by hand: Actions > CI > Run workflow.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      live_evals:
+        description: "Also run the live evals (uses the GROQ_API_KEY repo secret and real model calls)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, lint, tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      # Same host ports as the dev compose file, so the tests' default URLs work unchanged.
+      # Throwaway credentials for a CI-only container, same as the dev compose file.
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: harness
+          POSTGRES_PASSWORD: harness
+          POSTGRES_DB: harness
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U harness -d harness"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      # Reads the pnpm version from package.json "packageManager".
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm typecheck
+      - run: pnpm lint
+      # The LocalDockerSandbox integration tests start this image (agent commands run in it, never on the runner).
+      - run: pnpm sandbox:build
+      - run: pnpm test
+
+  live-evals:
+    name: Live evals (manual)
+    if: github.event_name == 'workflow_dispatch' && inputs.live_evals
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: harness
+          POSTGRES_PASSWORD: harness
+          POSTGRES_DB: harness
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U harness -d harness"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://harness:harness@localhost:55432/harness?schema=public
+      REDIS_URL: redis://localhost:6379
+      TEMPORAL_ADDRESS: localhost:7233
+      LLM_PROVIDER: groq
+      SANDBOX: local
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Check the key is configured
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then echo "::error::Add the GROQ_API_KEY repository secret to run live evals"; exit 1; fi
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - name: Migrate
+        run: pnpm --filter @harness/db exec prisma migrate deploy
+      - name: Start Temporal (dev server)
+        run: |
+          docker run -d --name temporal -p 7233:7233 temporalio/temporal:1.10.2 server start-dev --ip 0.0.0.0
+          for _ in $(seq 1 60); do docker exec temporal temporal operator cluster health --address 127.0.0.1:7233 && break; sleep 2; done
+      - run: pnpm sandbox:build
+      - run: pnpm evals
