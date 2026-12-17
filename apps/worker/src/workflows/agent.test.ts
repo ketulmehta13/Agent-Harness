@@ -370,6 +370,62 @@ describe("agentWorkflow", () => {
     }, 60_000);
   });
 
+  describe("scheduled routines", () => {
+    const send = (n: number, text = `msg ${n}`) => reply([{ id: `s${n}`, name: "send_to_user", input: { text } }]);
+    const startCron = (workflowId: string) =>
+      env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", {
+        taskQueue: "test",
+        workflowId,
+        args: [{ ...req, source: "cron", idempotencyKey: "schedule:s1" } satisfies RunRequest],
+      });
+    const sendIndexes = (log: ReturnType<typeof fakes>["log"]) => log.tools.filter((t) => t.call.name === "send_to_user").map((t) => t.call.id);
+
+    it("tells a cron run it may send one message or none; an api run gets no such note", async () => {
+      const cron = fakes([final()]);
+      await run(cron.acts, "sched-note", undefined, startCron);
+      expect(cron.log.llmInputs[0]![0]).toMatchObject({ role: "user", content: expect.stringContaining("This is a scheduled routine") });
+
+      const api = fakes([final()]);
+      await run(api.acts, "api-no-note");
+      expect(api.log.llmInputs[0]![0]).toMatchObject({ content: expect.not.stringContaining("scheduled routine") });
+    }, 60_000);
+
+    it("sends at most one message: a second send_to_user is not run and the model is told why", async () => {
+      const { acts, log } = fakes([send(1), send(2), final()]);
+      const { result } = await run(acts, "sched-once", undefined, startCron);
+      expect(result.status).toBe("COMPLETED");
+      expect(sendIndexes(log)).toEqual(["s1"]);
+      expect(lastToolOutput(log.llmInputs[2]!)).toMatch(/Not run: send_to_user .* at most one message/);
+    }, 60_000);
+
+    it("a send that failed (bad arguments) does not use up the one message", async () => {
+      const { acts, log } = fakes([send(1), send(2), final()]);
+      const runTool = acts.runTool;
+      acts.runTool = async (a) => {
+        if (a.call.id === "s1") {
+          log.tools.push({ index: a.index, call: a.call, sandboxId: a.sandboxId });
+          return { output: "Invalid input for send_to_user", isError: true, durationMs: 1 };
+        }
+        return runTool(a);
+      };
+      await run(acts, "sched-failed-send", undefined, startCron);
+      expect(sendIndexes(log)).toEqual(["s1", "s2"]);
+    }, 60_000);
+
+    it("may end quietly: no message at all is a normal, completed run", async () => {
+      const { acts, log } = fakes([toolReply(1), final("nothing changed")]);
+      const { result } = await run(acts, "sched-quiet", undefined, startCron);
+      expect(result).toMatchObject({ status: "COMPLETED", finalText: "nothing changed" });
+      expect(sendIndexes(log)).toEqual([]);
+    }, 60_000);
+
+    it("an api run may still send several messages", async () => {
+      const { acts, log } = fakes([send(1), send(2), final()]);
+      await run(acts, "api-multi-send");
+      expect(sendIndexes(log)).toEqual(["s1", "s2"]);
+    }, 60_000);
+  });
+
   describe("reviewer model", () => {
     const reviewOn = { policy: { risks: { bash: "review" as const, git_push: "irreversible" as const }, blocked: [], review: true } };
 

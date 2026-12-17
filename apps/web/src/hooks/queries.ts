@@ -1,6 +1,6 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Agent, type AgentInput, type Me, type Run, type RunDetail, type Schedule } from "@/lib/api";
+import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
@@ -8,6 +8,7 @@ export const keys = {
   run: (id: string) => ["run", id] as const,
   agents: ["agents"] as const,
   schedules: ["schedules"] as const,
+  messages: ["messages"] as const,
 };
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me") });
@@ -56,6 +57,14 @@ export function useSaveAgent() {
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.agents }),
   });
 }
+
+export const useInbox = () =>
+  useQuery({
+    queryKey: keys.messages,
+    queryFn: () => api<{ items: InboxMessage[]; nextCursor: string | null }>("/messages?limit=50"),
+    // Routines send while nobody watches; a slow poll is enough to see new ones arrive.
+    refetchInterval: 15_000,
+  });
 
 export const useSchedules = () => useQuery({ queryKey: keys.schedules, queryFn: () => api<{ items: Schedule[] }>("/schedules") });
 

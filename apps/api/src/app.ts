@@ -5,6 +5,7 @@ import { cors, requireAuth } from "./lib/middleware.js";
 import { agentRoutes } from "./routes/agents.js";
 import { authRoutes } from "./routes/auth.js";
 import { meRoutes } from "./routes/me.js";
+import { messageRoutes } from "./routes/messages.js";
 import { runRoutes } from "./routes/runs.js";
 import { scheduleRoutes } from "./routes/schedules.js";
 import { webhookRoutes } from "./routes/webhooks.js";
@@ -28,6 +29,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/agents", auth, agentRoutes(deps));
   app.use("/runs", auth, runRoutes(deps));
   app.use("/schedules", auth, scheduleRoutes(deps));
+  app.use("/messages", auth, messageRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

@@ -36,6 +36,8 @@ export type StepRow = {
 };
 export type Approval = { id: string; stepIndex: number; tool: string; input: unknown; status: "PENDING" | "APPROVED" | "REJECTED" | "TIMED_OUT" | "CANCELLED"; createdAt: string };
 export type UserMessage = { id: string; index: number; text: string; createdAt: string };
+/** A send_to_user message across all runs (GET /messages), with the run that sent it. */
+export type InboxMessage = { id: string; text: string; createdAt: string; run: { id: string; task: string; source: RunSource; status: RunStatus } };
 export type RunDetail = Run & {
   steps: StepRow[];
   approvals: Approval[];

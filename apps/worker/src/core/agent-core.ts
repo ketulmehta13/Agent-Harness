@@ -43,8 +43,16 @@ When the task is done, send the result with send_to_user, then reply with a shor
   instructions ? `\n\nInstructions for this agent:\n${instructions}` : ""
 }`;
 
-export function firstMessage(task: string, context: unknown, nowMs: number, memory?: MemorySnapshot): string {
+/**
+ * Scheduled runs have nobody watching. Per-run, so it lives in the first message and the cached
+ * system prompt stays the same for every run (rule 9). The workflow also enforces the "one".
+ */
+export const ROUTINE_NOTE =
+  "This is a scheduled routine: nobody is watching this run. Send at most ONE message with send_to_user, and only if something needs the user's attention or they asked for a result. If there is nothing worth reporting, finish without calling send_to_user.";
+
+export function firstMessage(task: string, context: unknown, nowMs: number, memory?: MemorySnapshot, routine = false): string {
   const parts = [`Task:\n${task}`];
+  if (routine) parts.push(ROUTINE_NOTE);
   const remembered = memory && memoryBlock(memory);
   if (remembered) parts.push(remembered);
   if (context !== undefined) {

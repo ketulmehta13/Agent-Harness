@@ -75,6 +75,8 @@ export type Carried = {
   lastMessage?: string;
   /** A tool call was not run (blocked/rejected/timed out) since the last user message. */
   skippedSinceMessage?: boolean;
+  /** A scheduled routine already sent its one send_to_user message. */
+  routineSent?: boolean;
 };
 
 /** Set when this run is a helper started by spawn_helper. */
@@ -85,6 +87,8 @@ export type HelperOf = {
 };
 
 const SPAWN_HELPER = "spawn_helper";
+// Not imported from tools/: that module pulls Prisma, which can't be in the workflow bundle.
+const SEND_TO_USER = "send_to_user";
 /** Helpers can't delegate further (no fan-out explosions) and can't do irreversible pushes. */
 const HELPER_DENY = [SPAWN_HELPER, "git_push"];
 const HELPER_MAX_STEPS = 10;
@@ -156,6 +160,9 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   let sandboxPaused = carried?.sandboxPaused ?? false;
   let lastMessage = carried?.lastMessage;
   let skippedSinceMessage = carried?.skippedSinceMessage ?? false;
+  /** Scheduled (cron) run, not a helper: nobody watches, so it may send one message at most. */
+  const routine = input.source === "cron" && !helper;
+  let routineSent = carried?.routineSent ?? false;
 
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
   const inbox: string[] = [...(carried?.inbox ?? [])];
@@ -250,7 +257,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         system = systemPrompt(sbx.description, config.instructions, config.skills);
         // Memory is read once per run, into the first message: stable for the prompt cache.
         const memory = await db.recallMemory({ userId: req.userId, task: req.task });
-        transcript = { first: firstMessage(req.task, req.context, startedAt, memory), history: [] };
+        transcript = { first: firstMessage(req.task, req.context, startedAt, memory, routine), history: [] };
       }
     }
     const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
@@ -420,6 +427,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         sandboxPaused,
         ...(lastMessage !== undefined ? { lastMessage } : {}),
         ...(skippedSinceMessage ? { skippedSinceMessage } : {}),
+        ...(routineSent ? { routineSent } : {}),
         sandboxId: activeSandboxId,
         system,
         config,
@@ -532,9 +540,13 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         const idx = index++;
         let out: ToolOutcome;
         const first = authorize(call, config.policy);
-        const reviewed = first === "review" ? await reviewCall(call) : null;
+        // A routine messages the user at most once, whatever the model tries.
+        const onceUsed = routine && routineSent && call.name === SEND_TO_USER;
+        const reviewed = !onceUsed && first === "review" ? await reviewCall(call) : null;
         const decision = reviewed?.decision ?? (first as Exclude<Decision, "review">);
-        if (decision === "block") {
+        if (onceUsed) {
+          out = await skipTool(call, idx, "once_per_routine");
+        } else if (decision === "block") {
           out = reviewed ? await skipTool(call, idx, "reviewer", reviewed.reason) : await skipTool(call, idx, "blocked");
         } else if (decision === "ask") {
           const outcome = await askHuman(call, idx, config.approvalTimeoutMs);
@@ -543,6 +555,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         } else {
           out = await execute(call, idx);
         }
+        // Only a send that went through counts (a call with bad arguments sent nothing).
+        if (call.name === SEND_TO_USER && !out.isError && !onceUsed) routineSent = true;
         await emit({ type: "tool_result", step, name: call.name, output: out.output, durationMs: out.durationMs });
         results.push({ toolCallId: call.id, output: out.output, isError: out.isError });
       }
