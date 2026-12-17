@@ -1,5 +1,8 @@
 import { sandboxFromEnv } from "@harness/sandbox";
+import type { AgentSandbox } from "@harness/sandbox";
 import { DEFAULT_ENVIRONMENT } from "../core/agent-core.js";
+import { COMMIT_MSG_HOOK, HOOKS_DIR } from "../lib/attribution.js";
+import type { GitIdentity } from "./run.js";
 import { forgetSandbox, sandboxAllowOut, sandboxFor } from "./context.js";
 
 export type SandboxInfo = { sandboxId: string; description: string };
@@ -9,10 +12,35 @@ export type SandboxInfo = { sandboxId: string; description: string };
  * reconnects by id, on whichever worker it lands on (that's what survives a worker crash).
  * Local Docker uses a deterministic name (harness-<runId>), so a retry reuses the container.
  */
-export async function createSandbox(input: { runId: string; allowOut?: string[] }): Promise<SandboxInfo> {
+export async function createSandbox(input: { runId: string; allowOut?: string[]; git?: GitIdentity }): Promise<SandboxInfo> {
   // The agent's allowlist wins over SANDBOX_ALLOW_OUT. E2B stores it with the sandbox, so reconnects keep it.
   const sbx = await sandboxFromEnv({ runId: input.runId, allowOut: input.allowOut ?? sandboxAllowOut() });
+  if (input.git) await setUpGit(sbx, input.git);
   return { sandboxId: sbx.id, description: sbx.describe?.() ?? DEFAULT_ENVIRONMENT };
+}
+
+/**
+ * Git in the sandbox: the agent's configured author, and a global commit-msg hook that strips AI
+ * attribution from every commit, including ones made with plain `git commit` in bash.
+ * Idempotent (a retried activity just rewrites the same config). Skipped quietly if git isn't installed.
+ */
+export async function setUpGit(sbx: AgentSandbox, git: GitIdentity): Promise<void> {
+  const hook = Buffer.from(COMMIT_MSG_HOOK, "utf8").toString("base64");
+  const cmd = [
+    "command -v git >/dev/null || exit 0",
+    `mkdir -p ${HOOKS_DIR}`,
+    `printf %s '${hook}' | base64 -d > ${HOOKS_DIR}/commit-msg`,
+    `chmod +x ${HOOKS_DIR}/commit-msg`,
+    `git config --global core.hooksPath ${HOOKS_DIR}`,
+    `git config --global user.name ${shellQuote(git.name)}`,
+    `git config --global user.email ${shellQuote(git.email)}`,
+  ].join(" && ");
+  const r = await sbx.exec(cmd, { timeoutMs: 30_000 });
+  if (r.exitCode !== 0) throw new Error(`git setup in the sandbox failed (exit ${r.exitCode}): ${r.stderr.slice(0, 500)}`);
+}
+
+function shellQuote(s: string): string {
+  return `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
 /**

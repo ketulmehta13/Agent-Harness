@@ -32,16 +32,31 @@ export type RunConfig = {
   idlePauseMs: number;
   /** Threads: end the run after this long without a message (THREAD_TTL_HOURS). */
   threadTtlMs: number;
+  /** Git author set in the sandbox (user.name / user.email); from the agent's config, never an AI name. */
+  git?: GitIdentity;
 };
+
+export type GitIdentity = { name: string; email: string };
 
 /** The agent fields startRun applies (a subset of the Agent row, so tests can pass plain objects). */
 export type AgentSettings = {
+  name?: string;
   systemPrompt: string;
   model: string | null;
   tools: string[];
   maxSteps: number;
   allowOut: string[];
+  gitName?: string | null;
+  gitEmail?: string | null;
 };
+
+/** The agent's configured git author; unset fields fall back to the agent's name and the owner's email. */
+export function gitIdentity(agent: AgentSettings | null, ownerEmail: string | undefined): GitIdentity {
+  return {
+    name: agent?.gitName?.trim() || agent?.name?.trim() || ownerEmail?.split("@")[0] || "agent",
+    email: agent?.gitEmail?.trim() || ownerEmail || "agent@localhost",
+  };
+}
 
 const DEFAULT_APPROVAL_TIMEOUT_MINUTES = 15;
 const DEFAULT_MAX_STEPS = 30;
@@ -84,7 +99,13 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     },
     update: { status: "RUNNING" },
   });
-  return { ...runConfig(agent), compactAtTokens: llmSetup().compactAtTokens, skills: await listSkills() };
+  const owner = await prisma.user.findUnique({ where: { id: req.userId }, select: { email: true } });
+  return {
+    ...runConfig(agent),
+    compactAtTokens: llmSetup().compactAtTokens,
+    skills: await listSkills(),
+    git: gitIdentity(agent, owner?.email),
+  };
 }
 
 export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = process.env): RunConfig {

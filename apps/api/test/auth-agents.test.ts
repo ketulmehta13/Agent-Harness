@@ -95,6 +95,17 @@ describe("agents", () => {
     expect(patched.body).toMatchObject({ ...agent, maxSteps: 5, model: "llama-3.3-70b-versatile" });
   });
 
+  it("stores the agent's git author (null by default), validates the email, and offers git_commit", async () => {
+    const { token } = await signUp(ctx);
+    const created = await call(ctx, "POST", "/agents", { token, body: { name: "committer", tools: ["git_commit"], gitName: "Release bot", gitEmail: "bot@example.com" } });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ tools: ["git_commit"], gitName: "Release bot", gitEmail: "bot@example.com" });
+    const id = (created.body as { id: string }).id;
+    expect((await call(ctx, "PATCH", `/agents/${id}`, { token, body: { gitEmail: "not-an-email" } })).status).toBe(400);
+    expect((await call(ctx, "PATCH", `/agents/${id}`, { token, body: { gitName: null } })).body).toMatchObject({ gitName: null, gitEmail: "bot@example.com" });
+    expect((await call(ctx, "POST", "/agents", { token, body: { name: "plain" } })).body).toMatchObject({ gitName: null, gitEmail: null });
+  });
+
   it("validates tool names, limits and hosts", async () => {
     const { token } = await signUp(ctx);
     const r = await call(ctx, "POST", "/agents", { token, body: { name: "x", tools: ["rm_rf"], maxSteps: 1000, allowOut: ["a b"] } });

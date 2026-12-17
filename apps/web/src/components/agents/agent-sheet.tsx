@@ -16,12 +16,15 @@ export const AGENT_TOOLS = [
   { name: "bash", note: "reviewed" },
   { name: "read_file", note: "" },
   { name: "write_file", note: "" },
+  { name: "git_commit", note: "reviewed" },
   { name: "git_push", note: "needs approval" },
 ] as const;
 
-const EMPTY: AgentInput = { name: "", systemPrompt: "", model: null, tools: [], maxSteps: 30, allowOut: [] };
+const EMPTY: AgentInput = { name: "", systemPrompt: "", model: null, tools: [], maxSteps: 30, allowOut: [], gitName: null, gitEmail: null };
 const toForm = (a: Agent | null): AgentInput =>
-  a ? { name: a.name, systemPrompt: a.systemPrompt, model: a.model, tools: a.tools, maxSteps: a.maxSteps, allowOut: a.allowOut } : EMPTY;
+  a
+    ? { name: a.name, systemPrompt: a.systemPrompt, model: a.model, tools: a.tools, maxSteps: a.maxSteps, allowOut: a.allowOut, gitName: a.gitName ?? null, gitEmail: a.gitEmail ?? null }
+    : EMPTY;
 const splitHosts = (s: string) => s.split(/[\s,]+/).map((h) => h.trim()).filter(Boolean);
 
 /** Create (agent = null) or edit drawer, sliding in from the right. */
@@ -43,7 +46,14 @@ export function AgentSheet({ open, agent, onOpenChange }: { open: boolean; agent
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    const body = { ...form, model: form.model?.trim() || null, allowOut: splitHosts(hosts), ...(agent ? { id: agent.id } : {}) };
+    const body = {
+      ...form,
+      model: form.model?.trim() || null,
+      gitName: form.gitName?.trim() || null,
+      gitEmail: form.gitEmail?.trim() || null,
+      allowOut: splitHosts(hosts),
+      ...(agent ? { id: agent.id } : {}),
+    };
     save.mutate(body, {
       onSuccess: () => {
         toast.success(agent ? "Agent saved" : "Agent created");
@@ -106,6 +116,20 @@ export function AgentSheet({ open, agent, onOpenChange }: { open: boolean; agent
               <Textarea id="agent-hosts" rows={3} className="font-mono" value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder={"pypi.org\n*.github.com"} />
               <p className="text-xs text-muted-foreground">One host, wildcard or CIDR per line. Everything else is blocked.</p>
             </div>
+            <fieldset className="space-y-2">
+              <legend className="mb-2 text-sm font-medium">Git author</legend>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="agent-git-name" className="text-xs text-muted-foreground">Name</Label>
+                  <Input id="agent-git-name" value={form.gitName ?? ""} onChange={(e) => set("gitName", e.target.value || null)} placeholder={form.name || "Agent name"} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="agent-git-email" className="text-xs text-muted-foreground">Email</Label>
+                  <Input id="agent-git-email" type="email" value={form.gitEmail ?? ""} onChange={(e) => set("gitEmail", e.target.value || null)} placeholder="Your account email" />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">Who the agent&apos;s commits are by. Commits never carry AI attribution; it&apos;s stripped automatically.</p>
+            </fieldset>
           </div>
           <SheetFooter>
             <Button type="submit" disabled={!form.name.trim() || save.isPending}>

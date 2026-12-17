@@ -63,6 +63,9 @@ model Agent {
   maxSteps     Int      @default(30)
   /// Hosts the sandbox may reach (E2B). Empty = no outbound network.
   allowOut     String[]
+  /// Git author for commits this agent makes in its sandbox. Null = agent name / owner's email.
+  gitName      String?
+  gitEmail     String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   runs         Run[]

@@ -52,10 +52,13 @@ export type Agent = {
   tools: string[];
   maxSteps: number;
   allowOut: string[];
+  /** Git author for the agent's commits; null = agent name / your account email. */
+  gitName: string | null;
+  gitEmail: string | null;
   createdAt: string;
   updatedAt: string;
 };
-export type AgentInput = Pick<Agent, "name" | "systemPrompt" | "model" | "tools" | "maxSteps" | "allowOut">;
+export type AgentInput = Pick<Agent, "name" | "systemPrompt" | "model" | "tools" | "maxSteps" | "allowOut" | "gitName" | "gitEmail">;
 export type Schedule = { id: string; task: string; agentId?: string; cron?: string; intervalSeconds?: number; nextRunAt?: string; paused: boolean };
 export type Me = {
   user: { id: string; email: string; createdAt: string };

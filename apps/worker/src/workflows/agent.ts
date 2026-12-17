@@ -252,7 +252,11 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         system = systemPrompt("Shared sandbox of the agent that delegated this task.", config.instructions, config.skills);
         transcript = { first: firstMessage(req.task, req.context, startedAt), history: [] };
       } else {
-        const sbx = await sandboxes.createSandbox({ runId, ...(config.allowOut ? { allowOut: config.allowOut } : {}) });
+        const sbx = await sandboxes.createSandbox({
+          runId,
+          ...(config.allowOut ? { allowOut: config.allowOut } : {}),
+          ...(config.git ? { git: config.git } : {}),
+        });
         sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
         system = systemPrompt(sbx.description, config.instructions, config.skills);
         // Memory is read once per run, into the first message: stable for the prompt cache.

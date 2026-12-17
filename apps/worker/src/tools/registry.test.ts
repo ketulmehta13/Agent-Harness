@@ -21,6 +21,7 @@ describe("tool registry", () => {
       ["bash", "review"],
       ["read_file", "safe"],
       ["write_file", "review"],
+      ["git_commit", "review"],
       ["git_push", "irreversible"],
     ]);
   });

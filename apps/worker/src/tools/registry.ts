@@ -4,6 +4,7 @@ import { makeGetToolDetails } from "./get-tool-details.js";
 import { memorySearchTool, readSkillTool, scratchpadTool } from "./memory-tools.js";
 import { sendToUserTool } from "./send-to-user.js";
 import { spawnHelperTool } from "./spawn-helper.js";
+import { gitCommitTool } from "./git-commit.js";
 import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
 import { toToolSchema, toToolStub } from "./schema.js";
@@ -13,7 +14,7 @@ import { writeFileTool } from "./write-file.js";
 export { toToolSchema, toToolStub };
 
 /** Tools an agent can be given (the API validates agent configs against these names). */
-export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitPushTool] as AnyTool[];
+export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitCommitTool, gitPushTool] as AnyTool[];
 
 /** Harness tools offered to every run (not agent-selectable): memory, skills, delegation, output. */
 const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool, sendToUserTool] as AnyTool[];

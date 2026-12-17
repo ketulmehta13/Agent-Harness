@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasAttribution } from "../lib/attribution.js";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import type { Tool } from "./types.js";
 
@@ -33,6 +34,22 @@ export const gitPushTool: Tool<z.infer<typeof schema>> = {
   schema,
   risk: "irreversible",
   async execute(sbx, { repoPath, remote, branch }, ctx) {
+    // Last line of defense for the no-attribution rule: a commit made with --no-verify skips the
+    // commit-msg hook, so check every commit this push would publish (those on no remote ref yet).
+    const log = await sbx.exec(`git -C ${shellQuote(repoPath)} log --format=%h%x1f%B%x1e ${shellQuote(branch)} --not --remotes 2>/dev/null`, {
+      timeoutMs: PUSH_TIMEOUT_MS,
+    });
+    const tainted = log.stdout
+      .split("\x1e")
+      .map((c) => c.trim().split("\x1f"))
+      .filter(([hash, body]) => hash && body !== undefined && hasAttribution(body))
+      .map(([hash]) => hash);
+    if (tainted.length) {
+      throw new Error(
+        `Not pushed: commit(s) ${tainted.join(", ")} contain AI attribution (Co-Authored-By / "Generated with" lines). ` +
+          "Reword them without it (e.g. `git commit --amend` for the last one) and push again.",
+      );
+    }
     const cmd = `git -C ${shellQuote(repoPath)} push ${shellQuote(remote)} ${shellQuote(branch)} 2>&1`;
     const r = await sbx.exec(cmd, {
       timeoutMs: PUSH_TIMEOUT_MS,
