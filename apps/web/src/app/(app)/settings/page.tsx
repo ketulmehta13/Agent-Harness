@@ -4,6 +4,7 @@ import { Check, LogOut, Minus } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { BudgetForm } from "@/components/app/budget-form";
+import { LlmKeysForm } from "@/components/app/llm-keys-form";
 import { NotificationsForm } from "@/components/app/notifications-form";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,9 @@ export default function SettingsPage() {
         </Section>
         <Section title="API keys" description="What the server is set up with. Values are never shown.">
           {me.isLoading ? <Skeleton className="h-40" /> : me.data?.integrations ? <Integrations i={me.data.integrations} /> : <p className="text-muted-foreground">Not reported by this server.</p>}
+        </Section>
+        <Section id="llm-keys" title="Your LLM keys" description="Use your own provider key. That spend is shown separately and not counted against your daily budget.">
+          <LlmKeysForm />
         </Section>
         <Section id="budget" title="Daily budget" description="A spending cap across all your runs, reset at 00:00 UTC.">
           <BudgetForm />

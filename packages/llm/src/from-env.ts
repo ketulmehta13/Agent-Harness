@@ -61,6 +61,19 @@ export function providerFromEnv(env: NodeJS.ProcessEnv = process.env): ProviderS
   return { ...primary, provider: router, label: `${primary.label} -> fallback ollama · ${ollamaModel}` };
 }
 
+/** "groq" | "claude": the provider providerFromEnv picks, before any fallback. */
+export function providerKind(env: NodeJS.ProcessEnv = process.env): "groq" | "claude" {
+  const kind = env.LLM_PROVIDER || (env.GROQ_API_KEY ? "groq" : "claude");
+  if (kind !== "groq" && kind !== "claude") throw new Error(`Unknown LLM_PROVIDER "${kind}". Use "groq" or "claude".`);
+  return kind;
+}
+
+/** The env with the provider's key replaced by a user's own key: same provider and settings, their account. */
+export function byokEnv(env: NodeJS.ProcessEnv, key: string): NodeJS.ProcessEnv {
+  const kind = providerKind(env);
+  return { ...env, LLM_PROVIDER: kind, [kind === "groq" ? "GROQ_API_KEY" : "ANTHROPIC_API_KEY"]: key };
+}
+
 const OLLAMA_BASE_URL = "http://localhost:11434/v1";
 // Small enough for a laptop, and Ollama lists it as tool-capable.
 const OLLAMA_DEFAULT_MODEL = "qwen2.5:7b";
@@ -88,7 +101,8 @@ function primaryFromEnv(env: NodeJS.ProcessEnv, maxRetries?: number): ProviderSe
   if (kind === "claude") {
     const model = env.LLM_MODEL || CLAUDE_DEFAULT_MODEL;
     return {
-      provider: new ClaudeProvider(),
+      // An explicit key (a user's own, via byokEnv) wins; otherwise the SDK resolves credentials itself.
+      provider: new ClaudeProvider(undefined, env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
       model,
       effort: "high",
       label: `claude · ${model}`,

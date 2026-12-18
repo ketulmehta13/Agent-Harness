@@ -59,6 +59,23 @@ model User {
   connectors   Connector[]
   artifacts    Artifact[]
   skills       UserSkill[]
+  llmKeys      LlmKey[]
+}
+
+/// A user's own LLM API key ("bring your own key"). Only AES-256-GCM ciphertext is stored (see src/crypto.ts),
+/// bound to "llmkey:<userId>:<provider>"; the API returns the last 4 characters, never the key.
+model LlmKey {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// groq | claude: the same names as LLM_PROVIDER, so the worker needs no mapping.
+  provider   String
+  ciphertext String
+  last4      String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, provider])
 }
 
 /// A saved agent configuration. A run started with an agentId uses these instead of the defaults.
@@ -330,6 +347,8 @@ model CostEntry {
   cacheReadTokens  Int
   cacheWriteTokens Int
   costUsd          Float
+  /// Paid with the user's own key: shown separately and not counted against the daily budget.
+  byok             Boolean  @default(false)
   createdAt        DateTime @default(now())
 
   @@index([userId, createdAt])

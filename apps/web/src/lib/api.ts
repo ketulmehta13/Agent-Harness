@@ -105,6 +105,15 @@ export type UsageReport = {
   days: { day: string; costUsd: number; calls: number }[];
   agents: { agentId: string | null; name: string; costUsd: number; calls: number }[];
   models: { model: string; costUsd: number; inputTokens: number; outputTokens: number; calls: number }[];
+  /** Spend paid with the user's own key: inside the totals above, outside today's budget. */
+  byok?: { todayUsd: number; last30DaysUsd: number; calls30Days: number };
+};
+export type LlmKeyProvider = "groq" | "claude";
+/** GET /me/llm-keys: saved keys (last 4 characters only), whether the server can store them, which provider runs use. */
+export type LlmKeys = {
+  keys: { provider: LlmKeyProvider; last4: string; createdAt: string; updatedAt: string }[];
+  available: boolean;
+  activeProvider: LlmKeyProvider | null;
 };
 export type AuthResult = { token: string; user: { id: string; email: string } };
 /** A file in or out of a run: "input" = attached on the run form, "output" = saved from ./outputs/. */

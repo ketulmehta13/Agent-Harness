@@ -5,7 +5,7 @@ import type { MemorySnapshot } from "../core/memory.js";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import { parseOps, planMemoryOps } from "../memory/ops.js";
 import { loadFacts, loadMemory } from "../memory/store.js";
-import { llmSetup, withHeartbeat } from "./context.js";
+import { llmForRun, withHeartbeat } from "./context.js";
 import { recordCost } from "./costs.js";
 import { classify } from "./llm.js";
 
@@ -53,7 +53,7 @@ export async function memoryPass(input: MemoryPassInput): Promise<MemoryPassResu
   if (done) return { applied: 0, rejected: 0, usage: ZERO, costUsd: 0 };
 
   const shown = await loadFacts(input.userId);
-  const llm = llmSetup();
+  const llm = await llmForRun(input.runId);
   const facts = shown.length ? shown.map((f) => `- [${f.id}] ${f.text}`).join("\n") : "(none)";
   // The turn is data: the user's words may quote anything, and the answer may echo tool output.
   const turn = wrapUntrusted("turn", `USER:\n${input.userMessages.join("\n---\n")}\n\nAGENT FINAL ANSWER:\n${input.finalText}`);
@@ -75,7 +75,7 @@ export async function memoryPass(input: MemoryPassInput): Promise<MemoryPassResu
     throw classify(err);
   }
   const cost = costUsd(res.model, res.usage);
-  await recordCost({ runId: input.runId, kind: "memory", model: res.model, usage: res.usage, costUsd: cost });
+  await recordCost({ runId: input.runId, kind: "memory", model: res.model, usage: res.usage, costUsd: cost, byok: llm.byok });
   const reply = res.type === "final" ? res.text : "";
   const plan = planMemoryOps(shown, parseOps(reply));
 

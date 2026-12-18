@@ -4,7 +4,7 @@ import type { ChatResponse } from "@harness/llm";
 import type { Msg } from "@harness/shared";
 import type { McpToolDef } from "../tools/mcp-types.js";
 import { offeredToolSchemas } from "../tools/registry.js";
-import { llmSetup, withHeartbeat } from "./context.js";
+import { llmForRun, withHeartbeat } from "./context.js";
 import { recordCost } from "./costs.js";
 
 export type CallLLMInput = {
@@ -27,8 +27,8 @@ export type CallLLMResult = ChatResponse & { costUsd: number };
  * Retried by Temporal on transient errors; client errors and refusals are marked non-retryable.
  */
 export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
-  const llm = llmSetup();
   try {
+    const llm = await llmForRun(input.runId);
     const res = await withHeartbeat(() =>
       llm.provider.chat({
         system: input.system,
@@ -41,7 +41,7 @@ export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
     );
     // res.model is the model that answered: after a router fallback that's the fallback, priced as such.
     const cost = costUsd(res.model, res.usage);
-    await recordCost({ runId: input.runId, kind: "llm", model: res.model, usage: res.usage, costUsd: cost });
+    await recordCost({ runId: input.runId, kind: "llm", model: res.model, usage: res.usage, costUsd: cost, byok: llm.byok });
     return { ...res, costUsd: cost };
   } catch (err) {
     throw classify(err);

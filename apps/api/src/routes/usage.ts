@@ -21,7 +21,7 @@ export function usageRoutes({ db }: AppDeps): Router {
     const since = new Date(today.getTime() - (DAYS - 1) * 86_400_000);
     const breakdownSince = new Date(today.getTime() - (BREAKDOWN_DAYS - 1) * 86_400_000);
 
-    const [budget, daily, byAgent, byModel] = await Promise.all([
+    const [budget, daily, byAgent, byModel, byok] = await Promise.all([
       budgetStatus(db, uid, now),
       // Prisma stores DateTime as UTC, so date_trunc on the raw column groups by UTC day.
       db.$queryRaw<{ day: string; costUsd: number; calls: number }[]>`
@@ -41,7 +41,14 @@ export function usageRoutes({ db }: AppDeps): Router {
         _sum: { costUsd: true, inputTokens: true, outputTokens: true },
         _count: { _all: true },
       }),
+      // Calls paid with the user's own key: part of the totals above, but not of today's budget.
+      db.costEntry.aggregate({
+        where: { userId: uid, byok: true, createdAt: { gte: breakdownSince } },
+        _sum: { costUsd: true },
+        _count: { _all: true },
+      }),
     ]);
+    const byokToday = await db.costEntry.aggregate({ where: { userId: uid, byok: true, createdAt: { gte: today } }, _sum: { costUsd: true } });
 
     // Every day in the window, zero-filled, so the chart has no gaps.
     const byDay = new Map(daily.map((d) => [d.day, d]));
@@ -59,6 +66,7 @@ export function usageRoutes({ db }: AppDeps): Router {
 
     res.json({
       today: budget,
+      byok: { todayUsd: byokToday._sum.costUsd ?? 0, last30DaysUsd: byok._sum.costUsd ?? 0, calls30Days: byok._count._all },
       days,
       agents: byAgent
         .map((a) => ({

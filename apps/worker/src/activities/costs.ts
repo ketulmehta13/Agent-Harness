@@ -6,7 +6,15 @@ import type { Usage } from "@harness/llm";
 
 export type CostKind = "llm" | "compaction" | "memory" | "review";
 
-export type CostRecord = { runId: string | undefined; kind: CostKind; model: string; usage: Usage; costUsd: number };
+export type CostRecord = {
+  runId: string | undefined;
+  kind: CostKind;
+  model: string;
+  usage: Usage;
+  costUsd: number;
+  /** Paid with the user's own key: excluded from their daily budget. */
+  byok?: boolean;
+};
 
 /**
  * Idempotency key (rule 2): Temporal's run id + this activity's id. A retry of the same activity gets the
@@ -42,6 +50,7 @@ export async function recordCost(c: CostRecord, key = costKey()): Promise<void> 
       cacheReadTokens: c.usage.cacheReadTokens,
       cacheWriteTokens: c.usage.cacheWriteTokens,
       costUsd: c.costUsd,
+      byok: c.byok ?? false,
     };
     await prisma.costEntry.upsert({ where: { key }, create: { key, ...data }, update: data });
   } catch (err) {

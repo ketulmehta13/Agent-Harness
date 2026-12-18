@@ -8,7 +8,7 @@ import type { Usage } from "@harness/llm";
 import type { ToolCall } from "@harness/shared";
 import { z } from "zod";
 import { wrapUntrusted } from "../lib/untrusted.js";
-import { llmSetup, withHeartbeat } from "./context.js";
+import { llmForRun, withHeartbeat } from "./context.js";
 import { recordCost } from "./costs.js";
 import { classify } from "./llm.js";
 
@@ -41,7 +41,7 @@ export function parseVerdict(reply: string): { verdict: ReviewVerdict; reason: s
 
 /** One tool-less call to the reviewer model. No side effects, so retries are harmless. */
 export async function reviewToolCall(input: ReviewInput): Promise<ReviewResult> {
-  const llm = llmSetup();
+  const llm = await llmForRun(input.runId);
   const callText = JSON.stringify({ tool: input.call.name, input: input.call.input }, null, 2);
   const content = `User's task:\n${wrapUntrusted("task", input.task.slice(0, 2_000))}\n\nProposed tool call:\n${wrapUntrusted("tool-call", callText.slice(0, 6_000))}`;
   let res;
@@ -61,7 +61,7 @@ export async function reviewToolCall(input: ReviewInput): Promise<ReviewResult> 
   }
   const cost = costUsd(res.model, res.usage);
   // Recorded before parsing: an unreadable reply was still paid for.
-  await recordCost({ runId: input.runId, kind: "review", model: res.model, usage: res.usage, costUsd: cost });
+  await recordCost({ runId: input.runId, kind: "review", model: res.model, usage: res.usage, costUsd: cost, byok: llm.byok });
   const parsed = parseVerdict(res.type === "final" ? res.text : "");
   // Asking the same model again rarely fixes an unreadable reply; let the workflow decide (fail-open).
   if (!parsed) throw ApplicationFailure.nonRetryable("reviewer reply was not a valid verdict", "BadReviewerReply");

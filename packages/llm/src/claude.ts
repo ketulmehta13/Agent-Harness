@@ -20,6 +20,8 @@ export type ClaudeProviderOptions = {
    * request on a fallback model inside the same call. On by default (Anthropic's recommendation).
    */
   refusalFallback?: boolean;
+  /** Use this key instead of resolving credentials from the environment (a user's own key). */
+  apiKey?: string;
 };
 
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
@@ -30,7 +32,7 @@ export class ClaudeProvider implements LLMProvider {
 
   // `new Anthropic()` resolves credentials itself: ANTHROPIC_API_KEY, or an `ant auth login` profile.
   constructor(client?: MessagesClient, opts: ClaudeProviderOptions = {}) {
-    this.client = client ?? new Anthropic();
+    this.client = client ?? new Anthropic(opts.apiKey ? { apiKey: opts.apiKey } : {});
     this.refusalFallback = opts.refusalFallback ?? true;
   }
 

@@ -12,17 +12,17 @@ export function UsageCard() {
   if (usage.isLoading) return <Skeleton className="mb-4 h-36 w-full" />;
   // Spend is secondary to the run list: if it can't load, the list still shows.
   if (!usage.data) return null;
-  const { today, days, agents, models } = usage.data;
+  const { today, days, agents, models, byok } = usage.data;
   return (
     <section aria-label="Spend" className="surface mb-4 grid gap-5 p-4 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_minmax(0,14rem)] animate-in-up">
-      <Today today={today} />
+      <Today today={today} byokTodayUsd={byok?.todayUsd ?? 0} />
       <Days days={days} />
       <Top agents={agents} models={models} />
     </section>
   );
 }
 
-function Today({ today }: { today: UsageReport["today"] }) {
+function Today({ today, byokTodayUsd }: { today: UsageReport["today"]; byokTodayUsd: number }) {
   const cap = today.dailyBudgetUsd;
   const pct = cap === null ? 0 : cap === 0 ? 100 : Math.min(100, (today.spentTodayUsd / cap) * 100);
   const tone = today.exceeded ? "bg-danger" : pct >= 80 ? "bg-warning" : "bg-primary";
@@ -33,6 +33,11 @@ function Today({ today }: { today: UsageReport["today"] }) {
         {formatCost(today.spentTodayUsd)}
         {cap !== null && <span className="text-base font-normal text-muted-foreground"> / {formatCost(cap)}</span>}
       </p>
+      {byokTodayUsd > 0 && (
+        <p className="text-xs text-muted-foreground">
+          + <span className="font-mono tabular-nums">{formatCost(byokTodayUsd)}</span> on your own key (not counted)
+        </p>
+      )}
       {cap !== null ? (
         <>
           <div

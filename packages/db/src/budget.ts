@@ -2,6 +2,7 @@
 // (startRun refuses too, because cron and webhook runs never pass through POST /runs).
 // Spend comes from the CostEntry ledger, so running runs count as they go, and helper runs are not
 // double counted (the parent's Run.costUsd includes its helpers; the ledger has each call once).
+// Calls paid with the user's own key (byok) are theirs to pay for, so they never count against the cap.
 import type { PrismaClient } from "@prisma/client";
 
 export type BudgetStatus = {
@@ -29,7 +30,7 @@ export function envDailyBudget(env: NodeJS.ProcessEnv = process.env): number | n
 }
 
 export async function spentSince(db: Db, userId: string, since: Date): Promise<number> {
-  const agg = await db.costEntry.aggregate({ where: { userId, createdAt: { gte: since } }, _sum: { costUsd: true } });
+  const agg = await db.costEntry.aggregate({ where: { userId, byok: false, createdAt: { gte: since } }, _sum: { costUsd: true } });
   return agg._sum.costUsd ?? 0;
 }
 

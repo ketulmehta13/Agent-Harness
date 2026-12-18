@@ -1,7 +1,7 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TaskTemplate } from "@harness/shared";
-import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool, type RunFile } from "@/lib/api";
+import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool, type RunFile, type LlmKeys, type LlmKeyProvider } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
@@ -13,6 +13,7 @@ export const keys = {
   messages: ["messages"] as const,
   usage: ["usage"] as const,
   notifications: ["notifications"] as const,
+  llmKeys: ["llm-keys"] as const,
   templates: ["templates"] as const,
   connectors: ["connectors"] as const,
 };
@@ -97,6 +98,20 @@ export function useNotificationActions() {
     link: useMutation({ mutationFn: () => api<TelegramLink>("/me/telegram/link", { method: "POST" }) }),
     unlink: useMutation({ mutationFn: () => api("/me/telegram", { method: "DELETE" }), onSuccess: refresh }),
     refresh,
+  };
+}
+
+export const useLlmKeys = () => useQuery({ queryKey: keys.llmKeys, queryFn: () => api<LlmKeys>("/me/llm-keys") });
+
+export function useLlmKeyActions() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.llmKeys });
+  return {
+    save: useMutation({
+      mutationFn: ({ provider, key }: { provider: LlmKeyProvider; key: string }) => api(`/me/llm-keys/${provider}`, { method: "PUT", body: { key } }),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({ mutationFn: (provider: LlmKeyProvider) => api(`/me/llm-keys/${provider}`, { method: "DELETE" }), onSuccess: refresh }),
   };
 }
 
