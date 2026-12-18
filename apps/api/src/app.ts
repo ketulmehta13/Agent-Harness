@@ -9,6 +9,7 @@ import { meRoutes } from "./routes/me.js";
 import { messageRoutes } from "./routes/messages.js";
 import { runRoutes } from "./routes/runs.js";
 import { scheduleRoutes } from "./routes/schedules.js";
+import { templateRoutes } from "./routes/templates.js";
 import { usageRoutes } from "./routes/usage.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 
@@ -39,6 +40,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/schedules", auth, scheduleRoutes(deps));
   app.use("/messages", auth, messageRoutes(deps));
   app.use("/usage", auth, usageRoutes(deps));
+  app.use("/templates", auth, templateRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

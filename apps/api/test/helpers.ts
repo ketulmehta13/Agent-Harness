@@ -11,6 +11,7 @@ import { tokenSigner } from "../src/lib/jwt.js";
 import type { TelegramApi } from "../src/lib/telegram.js";
 import type { RunControl, ScheduleInput } from "../src/services/control.js";
 import type { EventBus } from "../src/services/events.js";
+import { ensureTemplates } from "../src/services/templates.js";
 import { TEST_DATABASE_URL } from "./db-url.js";
 
 export const WEB_ORIGIN = "http://localhost:3000";
@@ -93,6 +94,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
   let server: Server;
 
   beforeAll(async () => {
+    await ensureTemplates(db);
     // The fakes are looked up through ctx on every call, so beforeEach can replace them.
     const app = createApp({
       db,

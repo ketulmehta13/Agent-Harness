@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { NewRunDialog } from "@/components/runs/new-run-dialog";
 import { UsageCard } from "@/components/runs/usage-card";
+import { TemplateGallery } from "@/components/templates/template-gallery";
 import { Pill, StatusLabel } from "@/components/status";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -77,12 +78,22 @@ function Runs() {
         </div>
       ) : runs.error ? (
         <p className="py-10 text-center text-muted-foreground">Couldn&apos;t load runs: {runs.error.message}</p>
+      ) : !runs.data?.items.length && filtered ? (
+        <EmptyState icon={<PlayCircle className="size-5" />} title="No runs match these filters" description="Try another status or agent." />
       ) : !runs.data?.items.length ? (
-        <EmptyState
-          icon={<PlayCircle className="size-5" />}
-          title={filtered ? "No runs match these filters" : "No runs yet"}
-          description={filtered ? "Try another status or agent." : "Start a run and watch the agent work step by step."}
-        />
+        <div className="space-y-4">
+          <EmptyState
+            icon={<PlayCircle className="size-5" />}
+            title="No runs yet"
+            description="Pick a template below to start one with a working example, or press New run and describe your own task."
+          />
+          <section aria-labelledby="quick-start" className="space-y-3">
+            <h2 id="quick-start" className="text-sm font-semibold">
+              Start from a template
+            </h2>
+            <TemplateGallery compact />
+          </section>
+        </div>
       ) : (
         <div className="surface overflow-hidden animate-in-up">
           <Table>

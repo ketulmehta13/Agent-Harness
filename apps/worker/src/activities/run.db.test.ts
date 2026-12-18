@@ -79,3 +79,36 @@ describe("side-effecting activities are safe to run twice (rule 2)", () => {
     expect(run).toMatchObject({ status: "COMPLETED", finalText: "answer", costUsd: 0.02, usage });
   });
 });
+
+describe("template runs", () => {
+  const tpl = `${tag}-tpl`;
+  afterAll(async () => {
+    await prisma.run.deleteMany({ where: { templateId: tpl } });
+    await prisma.template.deleteMany({ where: { id: tpl } });
+  });
+
+  it("startRun applies the template's agent settings when no agent is picked, and records the template", async () => {
+    await prisma.template.create({
+      data: {
+        id: tpl,
+        title: "CSV helper",
+        description: "d",
+        category: "Data",
+        icon: "table",
+        prompt: "p",
+        fields: [],
+        agent: { systemPrompt: "Round to 2 decimals.", tools: ["bash"], maxSteps: 7, allowOut: [] },
+      },
+    });
+    const config = await startRun({ runId: `${tag}-t1`, workflowId: "wf-t", req: { ...req(`${tag}-tpl-run`), templateId: tpl } });
+    expect(config).toMatchObject({ maxSteps: 7, instructions: "Round to 2 decimals.", allowOut: [] });
+    expect(config.tools).toContain("bash");
+    expect(config.tools).not.toContain("write_file");
+    expect((await prisma.run.findUniqueOrThrow({ where: { id: `${tag}-t1` } })).templateId).toBe(tpl);
+  });
+
+  it("an unknown template fails the run without retrying", async () => {
+    const err = await startRun({ runId: `${tag}-t2`, workflowId: "wf-t2", req: { ...req(`${tag}-tpl-missing`), templateId: `${tag}-nope` } }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: "TemplateNotFound", nonRetryable: true });
+  });
+});

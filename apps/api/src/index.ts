@@ -6,9 +6,11 @@ import { configFromEnv } from "./config.js";
 import { tokenSigner } from "./lib/jwt.js";
 import { telegramApi } from "./lib/telegram.js";
 import { redisEventBus } from "./services/events.js";
+import { ensureTemplates } from "./services/templates.js";
 import { temporalControl } from "./services/temporal.js";
 
 const config = configFromEnv();
+await ensureTemplates(prisma);
 const connection = await Connection.connect({ address: process.env.TEMPORAL_ADDRESS || "localhost:7233" });
 const events = redisEventBus(process.env.REDIS_URL || "redis://localhost:6379");
 

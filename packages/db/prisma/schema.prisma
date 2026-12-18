@@ -57,6 +57,27 @@ model User {
 }
 
 /// A saved agent configuration. A run started with an agentId uses these instead of the defaults.
+/// A task template: a prompt with {{field}} slots, the form fields that fill them, and agent settings.
+/// Built-in ones are upserted by the API at startup (apps/api/src/services/templates.ts).
+model Template {
+  /// Readable slug, e.g. "fix-failing-tests".
+  id          String   @id
+  title       String
+  description String
+  category    String
+  /// lucide icon name for the card.
+  icon        String
+  prompt      String
+  /// TemplateField[] (packages/shared/src/template.ts).
+  fields      Json
+  /// TemplateAgent: systemPrompt, model, tools, maxSteps, allowOut.
+  agent       Json
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  runs        Run[]
+}
+
 model Agent {
   id           String   @id @default(cuid())
   userId       String
@@ -89,6 +110,9 @@ model Run {
   userId         String
   agentId        String?
   agent          Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  /** Started from a task template (its agent settings apply when no agent is picked). */
+  templateId     String?
+  template       Template? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   source         RunSource
   task           String
   status         RunStatus @default(QUEUED)

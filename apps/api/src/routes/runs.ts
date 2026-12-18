@@ -2,26 +2,29 @@ import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { budgetMessage, budgetStatus } from "@harness/db";
-import { runWorkflowId, type RunRequest } from "@harness/shared";
+import { checkTemplateValues, renderTemplate, runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
 import { answerApproval } from "../services/approvals.js";
 import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
+import { loadTemplate } from "./templates.js";
 
 // Keys and thread ids become part of Temporal workflow ids: keep them short and plain.
 const Key = z.string().trim().min(1).max(200).regex(/^[\w.:-]+$/, "letters, digits and . _ : - only");
 
 const StartRun = z.object({
-  task: z.string().trim().min(1).max(20_000),
+  /** Either a task, or a template plus its form values (the API fills the prompt). */
+  task: z.string().trim().min(1).max(20_000).optional(),
+  template: z.object({ id: z.string().min(1).max(100), values: z.record(z.string(), z.string().max(20_000)).default({}) }).optional(),
   agentId: z.string().min(1).optional(),
   /** Same thread = same workflow: a message while it runs, a new run after it finished. */
   threadId: Key.optional(),
   /** Retrying with the same key never starts a second run. Default: a fresh UUID. */
   idempotencyKey: Key.optional(),
   context: z.unknown().optional(),
-});
+}).refine((b) => (b.task === undefined) !== (b.template === undefined), { message: "give either task or template", path: ["task"] });
 
 const ListRuns = z.object({
   status: z.enum(["QUEUED", "RUNNING", "WAITING_APPROVAL", "IDLE", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
@@ -59,6 +62,17 @@ export function runRoutes(deps: AppDeps): Router {
     const body = StartRun.parse(req.body);
     const uid = userId(res);
     if (body.agentId && !(await db.agent.findFirst({ where: { id: body.agentId, userId: uid } }))) throw notFound("agent");
+    let task = body.task ?? "";
+    if (body.template) {
+      const t = await loadTemplate(db, body.template.id);
+      if (!t) throw notFound("template");
+      const errors = checkTemplateValues(t.fields, body.template.values);
+      if (Object.keys(errors).length) {
+        res.status(400).json({ error: "invalid template values", issues: Object.entries(errors).map(([path, message]) => ({ path, message })) });
+        return;
+      }
+      task = renderTemplate(t.prompt, t.fields, body.template.values);
+    }
 
     // Scoped by user, so two users' keys or thread ids can never address the same workflow.
     const key = `${uid}:${body.idempotencyKey ?? randomUUID()}`;
@@ -75,8 +89,9 @@ export function runRoutes(deps: AppDeps): Router {
     const runReq: RunRequest = {
       source: body.threadId ? "chat" : "api",
       userId: uid,
-      task: body.task,
+      task,
       idempotencyKey: key,
+      ...(body.template ? { templateId: body.template.id } : {}),
       ...(body.threadId ? { threadId: body.threadId } : {}),
       ...(body.agentId ? { agentId: body.agentId } : {}),
       ...(body.context !== undefined ? { context: body.context } : {}),

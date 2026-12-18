@@ -1,5 +1,6 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TaskTemplate } from "@harness/shared";
 import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink } from "@/lib/api";
 
 export const keys = {
@@ -11,6 +12,7 @@ export const keys = {
   messages: ["messages"] as const,
   usage: ["usage"] as const,
   notifications: ["notifications"] as const,
+  templates: ["templates"] as const,
 };
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me") });
@@ -31,12 +33,17 @@ export const useRun = (id: string) => useQuery({ queryKey: keys.run(id), queryFn
 export function useStartRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { task: string; agentId?: string; threadId?: string }) => api<{ runId: string }>("/runs", { method: "POST", body }),
+    mutationFn: (body: { task?: string; template?: { id: string; values: Record<string, string> }; agentId?: string; threadId?: string }) =>
+      api<{ runId: string }>("/runs", { method: "POST", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
     // A 402 (over budget) changes what the spend card should say.
     onError: () => qc.invalidateQueries({ queryKey: keys.usage }),
   });
 }
+
+/** The template gallery; built-ins change only with a deploy, so no polling. */
+export const useTemplates = () =>
+  useQuery({ queryKey: keys.templates, queryFn: async () => (await api<{ items: TaskTemplate[] }>("/templates")).items, staleTime: 5 * 60_000 });
 
 /** Spend and budget; polled while runs spend in the background. */
 export const useUsage = () => useQuery({ queryKey: keys.usage, queryFn: () => api<UsageReport>("/usage"), refetchInterval: 15_000 });

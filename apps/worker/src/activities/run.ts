@@ -1,7 +1,7 @@
 import { ApplicationFailure } from "@temporalio/activity";
 import { budgetMessage, budgetStatus, Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
-import type { RunRequest } from "@harness/shared";
+import { TemplateAgentSchema, type RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
 import type { SkillInfo } from "../core/memory.js";
 import { listSkills } from "../memory/store.js";
@@ -82,6 +82,11 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     // Scoped to the run's user: a request can't borrow someone else's agent.
     agent = await prisma.agent.findFirst({ where: { id: req.agentId, userId: req.userId } });
     if (!agent) throw ApplicationFailure.nonRetryable(`agent ${req.agentId} not found`, "AgentNotFound");
+  } else if (req.templateId) {
+    // A template run without a picked agent uses the template's own settings (tools, limits, allowlist).
+    const t = await prisma.template.findUnique({ where: { id: req.templateId }, select: { title: true, agent: true } });
+    if (!t) throw ApplicationFailure.nonRetryable(`template ${req.templateId} not found`, "TemplateNotFound");
+    agent = { name: t.title, ...TemplateAgentSchema.parse(t.agent) };
   }
   await prisma.run.upsert({
     where: { idempotencyKey: req.idempotencyKey },
@@ -95,6 +100,7 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
       status: "RUNNING",
       ...(req.threadId ? { threadId: req.threadId } : {}),
       ...(req.agentId ? { agentId: req.agentId } : {}),
+      ...(req.templateId ? { templateId: req.templateId } : {}),
       ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
     },
     update: { status: "RUNNING" },

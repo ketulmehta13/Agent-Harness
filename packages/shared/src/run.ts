@@ -12,6 +12,8 @@ export type RunRequest = {
   threadId?: string;
   /** Saved agent config to run with (prompt, model, tools, limits). Absent = harness defaults. */
   agentId?: string;
+  /** Task template the task was filled from; its agent settings apply when agentId is absent. */
+  templateId?: string;
 };
 
 export const RunRequestSchema = z.object({
@@ -22,6 +24,7 @@ export const RunRequestSchema = z.object({
   idempotencyKey: z.string().min(1),
   threadId: z.string().min(1).optional(),
   agentId: z.string().min(1).optional(),
+  templateId: z.string().min(1).optional(),
 });
 
 /** Validates an external payload and returns it in the exact RunRequest shape (no `undefined` keys). */
@@ -35,5 +38,6 @@ export function parseRunRequest(input: unknown): RunRequest {
     ...(r.context !== undefined ? { context: r.context } : {}),
     ...(r.threadId !== undefined ? { threadId: r.threadId } : {}),
     ...(r.agentId !== undefined ? { agentId: r.agentId } : {}),
+    ...(r.templateId !== undefined ? { templateId: r.templateId } : {}),
   };
 }

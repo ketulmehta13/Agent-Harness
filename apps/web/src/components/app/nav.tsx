@@ -1,11 +1,12 @@
 "use client";
-import { Bot, CalendarClock, Inbox, PlayCircle, Settings } from "lucide-react";
+import { Bot, CalendarClock, Inbox, LayoutTemplate, PlayCircle, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 export const NAV = [
   { href: "/runs", label: "Runs", icon: PlayCircle },
+  { href: "/templates", label: "Templates", icon: LayoutTemplate },
   { href: "/messages", label: "Messages", icon: Inbox },
   { href: "/agents", label: "Agents", icon: Bot },
   { href: "/schedules", label: "Schedules", icon: CalendarClock },
