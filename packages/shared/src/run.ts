@@ -18,6 +18,11 @@ export type RunRequest = {
   fileIds?: string[];
   /** Run in the desktop sandbox (virtual screen + browser) with a live view. Local Docker only. */
   desktop?: boolean;
+  /**
+   * Fork or replay of an earlier run of the same user. With beforeIndex (a Step index), the steps
+   * before it are copied and the model continues from there; without it, the run starts over (replay).
+   */
+  fork?: { runId: string; beforeIndex?: number };
 };
 
 export const RunRequestSchema = z.object({
@@ -31,6 +36,7 @@ export const RunRequestSchema = z.object({
   templateId: z.string().min(1).optional(),
   fileIds: z.array(z.string().min(1)).max(5).optional(),
   desktop: z.boolean().optional(),
+  fork: z.object({ runId: z.string().min(1), beforeIndex: z.number().int().min(0).optional() }).optional(),
 });
 
 /** Validates an external payload and returns it in the exact RunRequest shape (no `undefined` keys). */
@@ -47,5 +53,6 @@ export function parseRunRequest(input: unknown): RunRequest {
     ...(r.templateId !== undefined ? { templateId: r.templateId } : {}),
     ...(r.fileIds !== undefined ? { fileIds: r.fileIds } : {}),
     ...(r.desktop ? { desktop: true } : {}),
+    ...(r.fork ? { fork: { runId: r.fork.runId, ...(r.fork.beforeIndex !== undefined ? { beforeIndex: r.fork.beforeIndex } : {}) } } : {}),
   };
 }

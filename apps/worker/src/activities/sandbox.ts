@@ -1,9 +1,10 @@
+import { prisma } from "@harness/db";
 import { sandboxFromEnv } from "@harness/sandbox";
 import type { AgentSandbox } from "@harness/sandbox";
 import { DEFAULT_ENVIRONMENT } from "../core/agent-core.js";
 import { COMMIT_MSG_HOOK, HOOKS_DIR } from "../lib/attribution.js";
 import type { GitIdentity } from "./run.js";
-import { forgetSandbox, sandboxAllowOut, sandboxFor } from "./context.js";
+import { forgetSandbox, sandboxAllowOut, sandboxFor, withHeartbeat } from "./context.js";
 
 export type SandboxInfo = { sandboxId: string; description: string };
 
@@ -12,11 +13,38 @@ export type SandboxInfo = { sandboxId: string; description: string };
  * reconnects by id, on whichever worker it lands on (that's what survives a worker crash).
  * Local Docker uses a deterministic name (harness-<runId>), so a retry reuses the container.
  */
-export async function createSandbox(input: { runId: string; allowOut?: string[]; git?: GitIdentity; desktop?: boolean }): Promise<SandboxInfo> {
+export async function createSandbox(input: {
+  runId: string;
+  allowOut?: string[];
+  git?: GitIdentity;
+  desktop?: boolean;
+  /** A fork starts from the source run's checkpoint: its files and installs are already there. */
+  fromSnapshot?: string;
+}): Promise<SandboxInfo> {
   // The agent's allowlist wins over SANDBOX_ALLOW_OUT. E2B stores it with the sandbox, so reconnects keep it.
-  const sbx = await sandboxFromEnv({ runId: input.runId, allowOut: input.allowOut ?? sandboxAllowOut(), ...(input.desktop ? { desktop: true } : {}) });
+  const sbx = await sandboxFromEnv({
+    runId: input.runId,
+    allowOut: input.allowOut ?? sandboxAllowOut(),
+    ...(input.desktop ? { desktop: true } : {}),
+    ...(input.fromSnapshot ? { fromSnapshot: input.fromSnapshot } : {}),
+  });
   if (input.git) await setUpGit(sbx, input.git);
   return { sandboxId: sbx.id, description: sbx.describe?.() ?? DEFAULT_ENVIRONMENT };
+}
+
+/**
+ * Snapshots the sandbox before a risky step (Docker commit / E2B snapshot) and records it, so a fork
+ * from a later step can start from these files. Idempotent on (runId, stepIndex): a retry returns the
+ * recorded snapshot, and the Docker tag is named after the key, so a repeated commit just moves it.
+ */
+export async function checkpointSandbox(input: { runId: string; sandboxId: string; stepIndex: number }): Promise<{ snapshotId: string }> {
+  const key = { runId_stepIndex: { runId: input.runId, stepIndex: input.stepIndex } };
+  const done = await prisma.checkpoint.findUnique({ where: key });
+  if (done) return { snapshotId: done.snapshotId };
+  const sbx = await sandboxFor(input.sandboxId);
+  const snapshotId = await withHeartbeat(() => sbx.checkpoint(`${input.runId}-${input.stepIndex}`));
+  await prisma.checkpoint.upsert({ where: key, create: { runId: input.runId, stepIndex: input.stepIndex, snapshotId }, update: { snapshotId } });
+  return { snapshotId };
 }
 
 /**

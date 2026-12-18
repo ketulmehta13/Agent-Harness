@@ -108,6 +108,14 @@ export function useRunActions(id: string) {
     message: useMutation({ mutationFn: (text: string) => api(`/runs/${id}/messages`, { method: "POST", body: { text } }) }),
     takeOver: useMutation({ mutationFn: () => api(`/runs/${id}/takeover`, { method: "POST" }), onSuccess: refresh }),
     handBack: useMutation({ mutationFn: () => api(`/runs/${id}/handback`, { method: "POST" }), onSuccess: refresh }),
+    fork: useMutation({
+      mutationFn: (body: { fromStep: number; task?: string }) => api<{ runId: string }>(`/runs/${id}/fork`, { method: "POST", body }),
+      onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
+    }),
+    replay: useMutation({
+      mutationFn: () => api<{ runId: string }>(`/runs/${id}/replay`, { method: "POST", body: {} }),
+      onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
+    }),
     decide: useMutation({
       mutationFn: (v: { approvalId: string; approved: boolean }) => api(`/runs/${id}/approvals/${v.approvalId}`, { method: "POST", body: { approved: v.approved } }),
       onSuccess: refresh,

@@ -2,8 +2,9 @@ import { ApplicationFailure, log } from "@temporalio/activity";
 import { listServerTools, mcpToolName } from "@harness/mcp";
 import { budgetMessage, budgetStatus, Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
-import { TemplateAgentSchema, type RunRequest } from "@harness/shared";
+import { TemplateAgentSchema, type Msg, type RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
+import { historyFromSteps } from "../core/fork.js";
 import type { SkillInfo } from "../core/memory.js";
 import { listSkills } from "../memory/store.js";
 import type { McpToolDef } from "../tools/mcp-types.js";
@@ -41,6 +42,21 @@ export type RunConfig = {
   mcpTools?: McpToolDef[];
   /** Desktop sandbox with a live view. */
   desktop?: boolean;
+  /** Snapshot the sandbox before risky tool calls, so a fork can restore files (CHECKPOINTS=off disables). */
+  checkpoints?: boolean;
+  /** A fork: the copied history to continue from, the counters to resume at, and the snapshot to start from. */
+  fork?: ForkStart;
+};
+
+export type ForkStart = {
+  fromRunId: string;
+  /** Agent steps copied; the fork continues at step + 1. */
+  step: number;
+  /** First Step-row index the fork writes (rows before it were copied). */
+  index: number;
+  history: Msg[];
+  /** Checkpoint taken at or before the fork point; absent = start from a fresh sandbox. */
+  snapshot?: string;
 };
 
 export type GitIdentity = { name: string; email: string };
@@ -95,6 +111,13 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     if (!t) throw ApplicationFailure.nonRetryable(`template ${req.templateId} not found`, "TemplateNotFound");
     agent = { name: t.title, ...TemplateAgentSchema.parse(t.agent) };
   }
+  // Fork / replay: only from the user's own run. Read before the row exists, so a bad id fails cleanly.
+  let fork: ForkStart | undefined;
+  if (req.fork) {
+    const src = await prisma.run.findFirst({ where: { id: req.fork.runId, userId: req.userId }, select: { id: true } });
+    if (!src) throw ApplicationFailure.nonRetryable(`run ${req.fork.runId} not found`, "ForkSourceNotFound");
+    if (req.fork.beforeIndex !== undefined) fork = await forkStart(src.id, req.fork.beforeIndex);
+  }
   await prisma.run.upsert({
     where: { idempotencyKey: req.idempotencyKey },
     create: {
@@ -110,9 +133,12 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
       ...(req.templateId ? { templateId: req.templateId } : {}),
       ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
       ...(req.desktop && !input.parentRunId ? { desktop: true } : {}),
+      ...(req.fork ? { forkOfRunId: req.fork.runId } : {}),
+      ...(fork ? { forkAtStep: fork.step + 1 } : {}),
     },
     update: { status: "RUNNING" },
   });
+  if (fork) await copySteps(fork.fromRunId, runId, fork.index);
   if (req.fileIds?.length) {
     // Only the user's own uploads that aren't on another run; a retry finds them already attached here.
     await prisma.artifact.updateMany({
@@ -140,10 +166,49 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
         }
       : {}),
     ...(req.desktop ? { desktop: true } : {}),
+    ...(process.env.CHECKPOINTS !== "off" && !input.parentRunId ? { checkpoints: true } : {}),
+    ...(fork ? { fork } : {}),
     compactAtTokens: llmSetup().compactAtTokens,
     skills: await listSkills(),
     git: gitIdentity(agent, owner?.email),
   };
+}
+
+/** The source run's steps before the fork point, as history, plus the latest checkpoint at or before it. */
+export async function forkStart(fromRunId: string, beforeIndex: number): Promise<ForkStart> {
+  const steps = await prisma.step.findMany({
+    where: { runId: fromRunId, index: { lt: beforeIndex } },
+    orderBy: { index: "asc" },
+    select: { index: true, kind: true, name: true, input: true, output: true },
+  });
+  const { history, step } = historyFromSteps(steps.map((s) => ({ ...s, kind: s.kind === "tool" ? "tool" : "llm" })));
+  const cp = await prisma.checkpoint.findFirst({
+    where: { runId: fromRunId, stepIndex: { lte: beforeIndex } },
+    orderBy: { stepIndex: "desc" },
+  });
+  return { fromRunId, step, index: beforeIndex, history, ...(cp ? { snapshot: cp.snapshotId } : {}) };
+}
+
+/**
+ * Copies the source's Step rows before the fork point, so the fork's log shows them. Cost 0: they were
+ * paid for once, by the source run. skipDuplicates makes a retried startRun harmless.
+ */
+async function copySteps(fromRunId: string, toRunId: string, beforeIndex: number): Promise<void> {
+  const rows = await prisma.step.findMany({ where: { runId: fromRunId, index: { lt: beforeIndex } }, orderBy: { index: "asc" } });
+  if (!rows.length) return;
+  await prisma.step.createMany({
+    skipDuplicates: true,
+    data: rows.map((r) => ({
+      runId: toRunId,
+      index: r.index,
+      kind: r.kind,
+      name: r.name,
+      input: r.input === null ? Prisma.DbNull : (r.input as Prisma.InputJsonValue),
+      output: r.output === null ? Prisma.DbNull : (r.output as Prisma.InputJsonValue),
+      durationMs: r.durationMs,
+      costUsd: 0,
+    })),
+  });
 }
 
 const RISKS: Risk[] = ["safe", "review", "irreversible"];

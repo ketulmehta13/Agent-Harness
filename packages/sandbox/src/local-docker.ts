@@ -39,12 +39,14 @@ export class LocalDockerSandbox implements AgentSandbox {
   private constructor(
     readonly id: string,
     private readonly image: string,
+    private readonly desktop = false,
   ) {}
 
   static async create(opts: LocalDockerOptions = {}): Promise<LocalDockerSandbox> {
     const name = opts.name ?? `harness-${randomUUID().slice(0, 12)}`;
-    const image = opts.desktop ? DESKTOP_IMAGE : (opts.image ?? BASE_IMAGE);
-    if (opts.name && (await isRunning(name))) return new LocalDockerSandbox(name, await imageOf(name));
+    // An explicit image wins: a fork starts from a snapshot image of a desktop or a plain sandbox.
+    const image = opts.image ?? (opts.desktop ? DESKTOP_IMAGE : BASE_IMAGE);
+    if (opts.name && (await isRunning(name))) return new LocalDockerSandbox(name, await imageOf(name), await hasDesktopLabel(name));
     const envArgs = Object.entries(opts.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
     await dockerOrThrow([
       "run", "-d", "--rm",
@@ -67,7 +69,7 @@ export class LocalDockerSandbox implements AgentSandbox {
       // script brings up the screen and VNC first, then sleeps the same way.
       ...(opts.desktop ? ["harness-desktop"] : ["sleep", "infinity"]),
     ]);
-    return new LocalDockerSandbox(name, image);
+    return new LocalDockerSandbox(name, image, opts.desktop ?? false);
   }
 
   /**
@@ -77,11 +79,11 @@ export class LocalDockerSandbox implements AgentSandbox {
   static async connect(id: string): Promise<LocalDockerSandbox> {
     if (!(await isRunning(id))) throw new Error(`Sandbox container ${id} is not running`);
     if (await isPaused(id)) await dockerOrThrow(["unpause", id]);
-    return new LocalDockerSandbox(id, await imageOf(id));
+    return new LocalDockerSandbox(id, await imageOf(id), await hasDesktopLabel(id));
   }
 
   describe(): string {
-    if (this.image === DESKTOP_IMAGE) {
+    if (this.desktop) {
       return `Debian Linux container with Python 3.12, pip, git and a desktop: a 1280x800 screen on DISPLAY=:99 with Chromium (start it with chromium --no-sandbox). The user can watch the screen live and may take it over. Working directory ${WORKDIR}. There is no network access.`;
     }
     const tools = this.image === HARNESS_IMAGE ? "Python 3.12, pip and git" : "Python 3.12 and pip";
@@ -114,10 +116,12 @@ export class LocalDockerSandbox implements AgentSandbox {
     if (r.exitCode !== 0) throw new Error(`writeFile ${path}: ${r.stderr.trim()}`);
   }
 
-  async checkpoint(): Promise<string> {
-    const tag = `harness-snapshot:${this.id}-${Date.now()}`;
-    const out = await dockerOrThrow(["commit", this.id, tag]);
-    return out.trim() || tag;
+  /** docker commit. A given name makes it idempotent: committing again just moves the same tag. */
+  async checkpoint(name?: string): Promise<string> {
+    const tag = `harness-snapshot:${(name ?? `${this.id}-${Date.now()}`).toLowerCase().replace(/[^a-z0-9_.-]/g, "-").slice(0, 120)}`;
+    await dockerOrThrow(["commit", this.id, tag]);
+    // The tag, not the image hash docker prints: a retried commit moves the tag, so the id stays valid.
+    return tag;
   }
 
   async pause(): Promise<void> {
@@ -138,6 +142,11 @@ async function isRunning(name: string): Promise<boolean> {
 async function isPaused(name: string): Promise<boolean> {
   const r = await docker(["inspect", "-f", "{{.State.Paused}}", name]);
   return r.exitCode === 0 && r.stdout.trim() === "true";
+}
+
+async function hasDesktopLabel(name: string): Promise<boolean> {
+  const r = await docker(["inspect", "-f", '{{index .Config.Labels "harness.desktop"}}', name]);
+  return r.exitCode === 0 && r.stdout.trim() === "1";
 }
 
 async function imageOf(name: string): Promise<string> {

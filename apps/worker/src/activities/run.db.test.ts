@@ -112,3 +112,48 @@ describe("template runs", () => {
     expect(err).toMatchObject({ type: "TemplateNotFound", nonRetryable: true });
   });
 });
+
+// Feature 13: a fork copies the source's steps before the fork point and continues from them.
+describe("startRun fork", () => {
+  const src = `${tag}-src`;
+  const calls = (id: string) => [{ id, name: "bash", input: { command: id } }];
+
+  it("copies the earlier steps (cost 0), records the fork, and returns its history and checkpoint", async () => {
+    await startRun({ runId: src, workflowId: "wf-src", req: req(`${tag}-src`) });
+    await saveStep({ runId: src, index: 0, kind: "llm", name: "m", input: { step: 1 }, output: { text: "a", calls: calls("a") }, costUsd: 0.2 });
+    await saveStep({ runId: src, index: 1, kind: "tool", name: "bash", input: { id: "a", input: {} }, output: { output: "A", isError: false } });
+    await saveStep({ runId: src, index: 2, kind: "llm", name: "m", input: { step: 2 }, output: { text: null, calls: calls("b") }, costUsd: 0.2 });
+    await saveStep({ runId: src, index: 3, kind: "tool", name: "bash", input: { id: "b", input: {} } });
+    await prisma.checkpoint.create({ data: { runId: src, stepIndex: 1, snapshotId: "snap-1" } });
+    await prisma.checkpoint.create({ data: { runId: src, stepIndex: 3, snapshotId: "snap-3" } });
+
+    const forkReq = { ...req(`${tag}-fork`), fork: { runId: src, beforeIndex: 2 } };
+    const config = await startRun({ runId: `${tag}-f1`, workflowId: "wf-f", req: forkReq });
+    // A retried startRun doesn't copy the rows twice.
+    await startRun({ runId: `${tag}-f1`, workflowId: "wf-f", req: forkReq });
+
+    expect(config.fork).toMatchObject({ fromRunId: src, step: 1, index: 2, snapshot: "snap-1" });
+    expect(config.fork!.history).toEqual([
+      { role: "assistant", text: "a", toolCalls: calls("a") },
+      { role: "tool", results: [{ toolCallId: "a", output: "A", isError: false }] },
+    ]);
+    const steps = await prisma.step.findMany({ where: { runId: `${tag}-f1` }, orderBy: { index: "asc" } });
+    expect(steps.map((s) => [s.index, s.costUsd])).toEqual([[0, 0], [1, 0]]);
+    const row = await prisma.run.findUniqueOrThrow({ where: { id: `${tag}-f1` } });
+    expect(row).toMatchObject({ forkOfRunId: src, forkAtStep: 2 });
+  });
+
+  it("a replay (no fork point) records the source but copies nothing", async () => {
+    const config = await startRun({ runId: `${tag}-f2`, workflowId: "wf-f2", req: { ...req(`${tag}-replay`), fork: { runId: src } } });
+    expect(config.fork).toBeUndefined();
+    expect(await prisma.step.count({ where: { runId: `${tag}-f2` } })).toBe(0);
+    expect((await prisma.run.findUniqueOrThrow({ where: { id: `${tag}-f2` } })).forkOfRunId).toBe(src);
+  });
+
+  it("refuses to fork another user's run", async () => {
+    const other = { ...req(`${tag}-steal`), userId: `${tag}-other`, fork: { runId: src, beforeIndex: 2 } };
+    const err = await startRun({ runId: `${tag}-f3`, workflowId: "wf-f3", req: other }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ type: "ForkSourceNotFound", nonRetryable: true });
+    expect(await prisma.run.count({ where: { id: `${tag}-f3` } })).toBe(0);
+  });
+});

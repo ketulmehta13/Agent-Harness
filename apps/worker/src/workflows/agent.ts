@@ -31,6 +31,7 @@ import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
 import type { ToolOutcome } from "../tools/execute.js";
 import { MCP_PREFIX, type McpToolDef } from "../tools/mcp-types.js";
+import { forkNote } from "../core/fork.js";
 import { authorize, notRunResult, SKIPS_ARE_PAST, type Decision, type NotRunReason } from "../core/authorize.js";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import {
@@ -80,6 +81,8 @@ export type Carried = {
   skippedSinceMessage?: boolean;
   /** A scheduled routine already sent its one send_to_user message. */
   routineSent?: boolean;
+  /** Sandbox checkpoints taken so far, and the step of the latest (they are rationed per run). */
+  checkpoints?: { count: number; lastStep: number };
 };
 
 /** Set when this run is a helper started by spawn_helper. */
@@ -98,6 +101,9 @@ const HELPER_MAX_STEPS = 10;
 /** A take-over that is never handed back ends after this; the agent then continues on its own. */
 const TAKEOVER_MAX_MS = 30 * 60_000;
 const HELPER_REPORT_CHARS = 2_000;
+/** Checkpoints are a docker commit / E2B snapshot each: at most one per 3 steps, 10 per run. */
+const CHECKPOINT_EVERY_STEPS = 3;
+const CHECKPOINT_MAX = 10;
 
 export type RunResult = {
   status: "COMPLETED" | "FAILED" | "CANCELLED";
@@ -144,6 +150,12 @@ const files = proxyActivities<typeof activities>({
   heartbeatTimeout: "30 seconds",
   retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
 });
+// Snapshots: a commit of the container's changes, usually seconds. Few retries: it's best effort.
+const snapshots = proxyActivities<typeof activities>({
+  startToCloseTimeout: "5 minutes",
+  heartbeatTimeout: "30 seconds",
+  retry: { maximumAttempts: 2, initialInterval: "2 seconds" },
+});
 const tools = proxyActivities<typeof activities>({
   startToCloseTimeout: "5 minutes",
   heartbeatTimeout: "30 seconds",
@@ -179,6 +191,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   /** Scheduled (cron) run, not a helper: nobody watches, so it may send one message at most. */
   const routine = input.source === "cron" && !helper;
   let routineSent = carried?.routineSent ?? false;
+  let checkpoints = carried?.checkpoints ?? { count: 0, lastStep: -CHECKPOINT_EVERY_STEPS };
 
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
   const inbox: string[] = [...(carried?.inbox ?? [])];
@@ -311,12 +324,29 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         system = systemPrompt("Shared sandbox of the agent that delegated this task.", config.instructions, config.skills);
         transcript = { first: firstMessage(req.task, req.context, startedAt), history: [] };
       } else {
-        const sbx = await sandboxes.createSandbox({
-          runId,
-          ...(config.allowOut ? { allowOut: config.allowOut } : {}),
-          ...(config.git ? { git: config.git } : {}),
-          ...(config.desktop ? { desktop: true } : {}),
-        });
+        const make = (fromSnapshot?: string) =>
+          sandboxes.createSandbox({
+            runId,
+            ...(config.allowOut ? { allowOut: config.allowOut } : {}),
+            ...(config.git ? { git: config.git } : {}),
+            ...(config.desktop ? { desktop: true } : {}),
+            ...(fromSnapshot ? { fromSnapshot } : {}),
+          });
+        const fork = config.fork;
+        let restored = false;
+        let sbx: Awaited<ReturnType<typeof make>>;
+        if (fork?.snapshot) {
+          try {
+            sbx = await make(fork.snapshot);
+            restored = true;
+          } catch (err) {
+            // The snapshot is gone (image pruned, E2B snapshot expired): continue in a fresh sandbox.
+            await emit({ type: "message", text: `checkpoint not restored (${failureMessage(err)}); starting a fresh sandbox` });
+            sbx = await make();
+          }
+        } else {
+          sbx = await make();
+        }
         sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
         if (req.fileIds?.length && patched("files-v1")) {
           const s = await files.stageInputs({ runId, sandboxId: sbx.sandboxId });
@@ -326,6 +356,16 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         // Memory is read once per run, into the first message: stable for the prompt cache.
         const memory = await db.recallMemory({ userId: req.userId, task: req.task });
         transcript = { first: firstMessage(req.task, req.context, startedAt, memory, routine), history: [] };
+        if (fork) {
+          // A fork resumes the source's conversation at the fork point; counters pick up from there.
+          step = fork.step;
+          turnStart = fork.step;
+          index = fork.index;
+          if (fork.history.length) {
+            transcript.history.push(...fork.history, { role: "user", content: stamp(forkNote(fork.step + 1, restored), Date.now()) });
+          }
+          await emit({ type: "message", text: `fork of run ${fork.fromRunId}: continuing at step ${fork.step + 1}${restored ? " from a checkpoint" : ""}` });
+        }
       }
     }
     const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
@@ -447,8 +487,27 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         await emit({ type: "message", text: "sandbox resumed" });
       }
       if (call.name === SPAWN_HELPER) return runHelper(call, idx);
+      await maybeCheckpoint(call, idx);
       const mcpTools = mcpFor(call.name, config.mcpTools);
       return tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call, ...(mcpTools.length ? { mcpTools } : {}) });
+    };
+
+    /**
+     * Snapshots the sandbox before a risky sandbox tool runs, so a later fork can start from these files.
+     * Rationed (see CHECKPOINT_*) and best effort: a failed snapshot is reported, the tool still runs.
+     */
+    const maybeCheckpoint = async (call: ToolCall, idx: number) => {
+      if (!config.checkpoints || helper || call.name.startsWith(MCP_PREFIX)) return;
+      if ((config.policy.risks[call.name] ?? "review") === "safe") return;
+      if (checkpoints.count >= CHECKPOINT_MAX || step - checkpoints.lastStep < CHECKPOINT_EVERY_STEPS) return;
+      if (!patched("checkpoint-v1")) return;
+      checkpoints = { count: checkpoints.count + 1, lastStep: step };
+      try {
+        await snapshots.checkpointSandbox({ runId, sandboxId: activeSandboxId, stepIndex: idx });
+        await emit({ type: "message", text: `checkpoint saved before step ${step} (${call.name})` });
+      } catch (err) {
+        await emit({ type: "message", text: `checkpoint failed: ${failureMessage(err)}` });
+      }
     };
 
     /** spawn_helper: runs a helper agent as a child workflow and returns its short report. */
@@ -525,6 +584,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         ...(lastMessage !== undefined ? { lastMessage } : {}),
         ...(skippedSinceMessage ? { skippedSinceMessage } : {}),
         ...(routineSent ? { routineSent } : {}),
+        ...(checkpoints.count ? { checkpoints } : {}),
         sandboxId: activeSandboxId,
         system,
         config,

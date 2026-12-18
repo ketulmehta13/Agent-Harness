@@ -4,17 +4,21 @@
 import type { RunEvent } from "@harness/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
+import { GitBranch, RotateCcw } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApprovalBanner } from "@/components/runs/approval-banner";
 import { ChatInput } from "@/components/runs/chat-input";
 import { FilesPanel } from "@/components/runs/files-panel";
+import { ForkDialog } from "@/components/runs/fork-dialog";
 import { LiveView } from "@/components/runs/live-view";
 import { MessagesPanel } from "@/components/runs/messages-panel";
 import { RunDownloads } from "@/components/runs/run-downloads";
 import { RunHeader } from "@/components/runs/run-header";
 import { TerminalPanel } from "@/components/runs/terminal-panel";
 import { Timeline } from "@/components/runs/timeline";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { keys, useRun, useRunActions } from "@/hooks/queries";
@@ -32,6 +36,9 @@ export default function RunPage() {
   const qc = useQueryClient();
   const run = useRun(id);
   const actions = useRunActions(id);
+  const router = useRouter();
+  /** Step the fork dialog opens at; null = closed. */
+  const [forkAt, setForkAt] = useState<number | null>(null);
 
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [live, setLive] = useState<Live>({});
@@ -81,12 +88,32 @@ export default function RunPage() {
     return [...saved, ...fresh];
   }, [data?.userMessages, events]);
 
+  // Agent steps (not housekeeping calls), numbered the way the API's fork counts them.
+  const agentSteps = useMemo(
+    () =>
+      (data?.steps ?? [])
+        .filter((s) => s.kind === "llm" && !s.name?.startsWith("compaction:") && !s.name?.startsWith("memory_pass:"))
+        .map((s, i) => ({ step: i + 1, index: s.index })),
+    [data?.steps],
+  );
+
   if (run.isLoading) return <RunSkeleton />;
   if (run.error || !data) {
     return <p className="py-20 text-center text-muted-foreground">{run.error instanceof ApiError && run.error.status === 404 ? "Run not found." : "Couldn't load this run."}</p>;
   }
 
   const active = isActive(status);
+  // Threads are conversations of many turns: fork and replay are for one-off runs.
+  const canFork = !data.threadId && agentSteps.length > 0;
+  const canReplay = !data.threadId && (status === "FAILED" || status === "CANCELLED");
+  const replay = () =>
+    actions.replay.mutate(undefined, {
+      onSuccess: (r) => {
+        toast.success("Replay started");
+        router.push(`/runs/${r.runId}`);
+      },
+      onError: (err) => toast.error(err.message),
+    });
   const decide = (approved: boolean) =>
     approval &&
     actions.decide.mutate(
@@ -116,6 +143,31 @@ export default function RunPage() {
         canCancel={active}
         cancelling={actions.cancel.isPending}
         onCancel={() => actions.cancel.mutate(undefined, { onSuccess: () => toast("Cancelling…"), onError: (err) => toast.error(err.message) })}
+        forkOf={data.forkOfRunId ? { runId: data.forkOfRunId, step: data.forkAtStep ?? null } : undefined}
+        actions={
+          <>
+            {canReplay && (
+              <Button variant="outline" size="sm" onClick={replay} disabled={actions.replay.isPending}>
+                <RotateCcw className="size-3.5" />
+                Replay
+              </Button>
+            )}
+            {canFork && (
+              <Button variant="outline" size="sm" onClick={() => setForkAt(agentSteps.length)}>
+                <GitBranch className="size-3.5" />
+                Fork
+              </Button>
+            )}
+          </>
+        }
+      />
+      <ForkDialog
+        runId={data.id}
+        task={data.task}
+        steps={agentSteps}
+        checkpoints={(data.checkpoints ?? []).map((c) => c.stepIndex)}
+        at={forkAt}
+        onClose={() => setForkAt(null)}
       />
       {approval && <ApprovalBanner action={approval.action} busy={actions.decide.isPending} onDecide={decide} />}
       {data.error && status === "FAILED" && <p className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-danger">{data.error}</p>}
@@ -123,7 +175,7 @@ export default function RunPage() {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-label="Steps" className="min-w-0">
           <h2 className="mb-3 text-[15px] font-semibold">Steps</h2>
-          <Timeline items={items} running={status === "RUNNING"} />
+          <Timeline items={items} running={status === "RUNNING"} onFork={canFork ? setForkAt : undefined} forkUpTo={agentSteps.length} />
         </section>
         <section aria-label="Output" className="min-w-0 lg:sticky lg:top-20 lg:self-start">
           <Tabs defaultValue={run.data?.desktop ? "live" : "terminal"}>

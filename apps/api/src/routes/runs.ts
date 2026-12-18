@@ -37,6 +37,14 @@ const ListRuns = z.object({
   cursor: z.string().min(1).optional(),
 });
 
+/** Fork: redo the run from an agent step (1-based), optionally with an edited task. */
+const Fork = z.object({
+  fromStep: z.number().int().min(1),
+  task: z.string().trim().min(1).max(20_000).optional(),
+  idempotencyKey: Key.optional(),
+});
+const Replay = z.object({ idempotencyKey: Key.optional() });
+
 const Message = z.object({ text: z.string().trim().min(1).max(20_000) });
 const Decision = z.object({ approved: z.boolean() });
 
@@ -60,6 +68,35 @@ export function runRoutes(deps: AppDeps): Router {
       throw conflict(`run is not active (status ${lost ? "FAILED" : run.status})`);
     }
     return run;
+  };
+
+  /**
+   * Starts a new run from an earlier one: a fork (beforeIndex set: the steps before it are copied) or
+   * a replay (start over). Same agent, template and desktop setting; a new idempotency key.
+   */
+  const startFrom = async (
+    uid: string,
+    src: { id: string; task: string; agentId: string | null; templateId: string | null; desktop: boolean },
+    opts: { task?: string; beforeIndex?: number; idempotencyKey?: string },
+  ) => {
+    const key = `${uid}:${opts.idempotencyKey ?? randomUUID()}`;
+    const existing = await db.run.findUnique({ where: { idempotencyKey: key } });
+    if (existing) return { status: 200, body: { runId: existing.id, workflowId: existing.workflowId, duplicate: true } };
+    const budget = await budgetStatus(db, uid);
+    if (budget.exceeded) throw new HttpError(402, budgetMessage(budget));
+    const runReq: RunRequest = {
+      source: "api",
+      userId: uid,
+      task: opts.task ?? src.task,
+      idempotencyKey: key,
+      ...(src.agentId ? { agentId: src.agentId } : {}),
+      ...(src.templateId ? { templateId: src.templateId } : {}),
+      ...(src.desktop ? { desktop: true } : {}),
+      fork: { runId: src.id, ...(opts.beforeIndex !== undefined ? { beforeIndex: opts.beforeIndex } : {}) },
+    };
+    const workflowId = runWorkflowId(key);
+    const { runId } = await control.start(runReq, { workflowId, thread: false });
+    return { status: 202, body: { runId, workflowId } };
   };
 
   r.post("/", async (req, res) => {
@@ -147,6 +184,8 @@ export function runRoutes(deps: AppDeps): Router {
         include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } },
           // For the dashboard header ("step x/max", agent name) in the same request.
           agent: { select: { id: true, name: true, model: true, maxSteps: true } },
+          // Where a fork would restore files from (the run page marks these steps).
+          checkpoints: { select: { stepIndex: true, createdAt: true }, orderBy: { stepIndex: "asc" } },
         },
       });
     const run = await load();
@@ -181,6 +220,40 @@ export function runRoutes(deps: AppDeps): Router {
       res.status(202).json({ ok: true });
     });
   }
+
+  // Fork from a step: a new run with the steps before it copied, continuing from there.
+  r.post("/:id/fork", async (req, res) => {
+    const body = Fork.parse(req.body);
+    const uid = userId(res);
+    const run = await owned(req.params.id!, uid);
+    // A thread's history is a conversation with many turns; forking one isn't supported.
+    if (run.threadId) throw new HttpError(400, "chat threads can't be forked; start a new run instead");
+    // Step N = the N-th agent model call (what the run page numbers), not counting housekeeping calls.
+    const calls = await db.step.findMany({
+      where: { runId: run.id, kind: "llm", OR: [{ name: null }, { NOT: HOUSEKEEPING }] },
+      orderBy: { index: "asc" },
+      select: { index: true },
+    });
+    const at = calls[body.fromStep - 1];
+    if (!at) throw new HttpError(400, `this run has ${calls.length} step(s); pick a step from 1 to ${calls.length}`);
+    const out = await startFrom(uid, run, {
+      beforeIndex: at.index,
+      ...(body.task ? { task: body.task } : {}),
+      ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
+    });
+    res.status(out.status).json(out.body);
+  });
+
+  // Replay: run a failed or stopped run again from the start, same task and settings.
+  r.post("/:id/replay", async (req, res) => {
+    const body = Replay.parse(req.body ?? {});
+    const uid = userId(res);
+    const run = await owned(req.params.id!, uid);
+    if (run.status !== "FAILED" && run.status !== "CANCELLED") throw conflict(`only failed or stopped runs can be replayed (status ${run.status})`);
+    if (run.threadId) throw new HttpError(400, "chat threads can't be replayed; send a new message instead");
+    const out = await startFrom(uid, run, body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {});
+    res.status(out.status).json(out.body);
+  });
 
   r.post("/:id/cancel", async (req, res) => {
     const run = await active(req.params.id!, userId(res));

@@ -12,6 +12,8 @@ export type SandboxFromEnvOptions = {
   env?: NodeJS.ProcessEnv;
   /** Desktop sandbox with a live view (local Docker only; needs pnpm sandbox:build:desktop). */
   desktop?: boolean;
+  /** Start from a checkpoint (Docker image tag / E2B snapshot id) instead of a fresh sandbox. */
+  fromSnapshot?: string;
 };
 
 /** SANDBOX=local (default, Docker) | e2b (needs E2B_API_KEY). */
@@ -19,6 +21,9 @@ export async function sandboxFromEnv(opts: SandboxFromEnvOptions = {}): Promise<
   const env = opts.env ?? process.env;
   const kind = env.SANDBOX || "local";
   if (kind === "local") {
+    if (opts.fromSnapshot) {
+      return LocalDockerSandbox.create({ ...(opts.runId ? { name: `harness-${opts.runId}` } : {}), image: opts.fromSnapshot, ...(opts.desktop ? { desktop: true } : {}) });
+    }
     if (opts.desktop) {
       if (!(await imageExists(DESKTOP_IMAGE))) throw new Error(`${DESKTOP_IMAGE} not found. Build it once: pnpm sandbox:build:desktop`);
       return LocalDockerSandbox.create({ ...(opts.runId ? { name: `harness-${opts.runId}` } : {}), desktop: true });
@@ -33,6 +38,7 @@ export async function sandboxFromEnv(opts: SandboxFromEnvOptions = {}): Promise<
     if (opts.desktop) throw new Error("Desktop runs need SANDBOX=local for now (live view is local Docker only).");
     if (!env.E2B_API_KEY) throw new Error("SANDBOX=e2b but E2B_API_KEY is empty. Add it to .env.");
     return E2BSandbox.create({
+      ...(opts.fromSnapshot ? { template: opts.fromSnapshot } : {}),
       ...(opts.allowOut ? { allowOut: opts.allowOut } : {}),
       ...(opts.runId ? { metadata: { runId: opts.runId } } : {}),
     });

@@ -22,6 +22,9 @@ export type Run = {
   costUsd: number;
   /** Runs in the desktop sandbox: the run page shows a live view. */
   desktop?: boolean;
+  /** Set on a fork or replay: the run it came from, and (forks) the step it redid from. */
+  forkOfRunId?: string | null;
+  forkAtStep?: number | null;
   stepCount?: number; // only on list rows (GET /runs)
   createdAt: string;
   finishedAt: string | null;
@@ -47,6 +50,8 @@ export type RunDetail = Run & {
   approvals: Approval[];
   userMessages: UserMessage[];
   agent: { id: string; name: string; model: string | null; maxSteps: number } | null;
+  /** Sandbox snapshots taken before risky steps (Step row indexes): where a fork restores files from. */
+  checkpoints?: { stepIndex: number; createdAt: string }[];
 };
 export type Agent = {
   id: string;

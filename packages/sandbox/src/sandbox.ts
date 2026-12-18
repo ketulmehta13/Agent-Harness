@@ -17,8 +17,8 @@ export interface AgentSandbox {
    * Not in the original spec: E2B and Docker differ, and the model should be told the truth.
    */
   describe?(): string;
-  /** Returns a snapshot id. */
-  checkpoint(): Promise<string>;
+  /** Returns a snapshot id. `name`, where supported, makes a retried checkpoint reuse the same id. */
+  checkpoint(name?: string): Promise<string>;
   pause(): Promise<void>;
   kill(): Promise<void>;
 }

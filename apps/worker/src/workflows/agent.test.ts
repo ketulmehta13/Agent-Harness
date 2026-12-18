@@ -42,6 +42,8 @@ type FakeOpts = {
   outputs?: Awaited<ReturnType<Acts["collectOutputs"]>> | Error;
   /** What recallMemory returns. */
   memory?: Awaited<ReturnType<Acts["recallMemory"]>>;
+  /** createSandbox fails when asked to start from a snapshot (the image is gone). */
+  snapshotGone?: boolean;
 };
 
 /** Fake activities that record every call. `replies` scripts callLLM (the last one repeats). */
@@ -68,6 +70,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     staged: [] as Parameters<Acts["stageInputs"]>[0][],
     /** Each collectOutputs call, with how many runs had finished at that point. */
     collected: [] as { runId: string; finishedBefore: number }[],
+    checkpoints: [] as Parameters<Acts["checkpointSandbox"]>[0][],
   };
   let llmCalls = 0;
   const acts: Acts = {
@@ -85,6 +88,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     },
     createSandbox: async (s) => {
       log.sandboxes.push(s);
+      if (s.fromSnapshot && opts.snapshotGone) throw ApplicationFailure.nonRetryable("No such image");
       return { sandboxId: "sbx-1", description: "fake sandbox" };
     },
     callLLM: async ({ messages, ...rest }) => {
@@ -127,6 +131,7 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     },
     pauseSandbox: async () => void log.pauses++,
     resumeSandbox: async () => void log.resumes++,
+    checkpointSandbox: async (c) => (log.checkpoints.push(c), { snapshotId: `snap-${c.stepIndex}` }),
     reviewToolCall: async ({ task, call }) => {
       log.reviewTasks.push(task);
       const v = opts.review?.(call) ?? "allow";
@@ -1001,5 +1006,68 @@ describe("agentWorkflow fault injection", () => {
     expect(log.llmCalls).toHaveLength(3);
     expect(log.tools.map((t) => t.index)).toEqual([1, 3]);
     expect(new Set(log.saved).size).toBe(log.saved.length);
+  }, 60_000);
+});
+
+// Feature 13: forks continue from a copied history; checkpoints snapshot the sandbox before risky steps.
+describe("agentWorkflow fork and checkpoints", () => {
+  const forkHistory: Msg[] = [
+    { role: "assistant", toolCalls: [{ id: "c1", name: "bash", input: { command: "echo 1" } }] },
+    { role: "tool", results: [{ toolCallId: "c1", output: "1", isError: false }] },
+  ];
+  const fork = { fromRunId: "src", step: 1, index: 2, history: forkHistory };
+
+  it("continues a fork at the next step, from the checkpoint, with the copied history", async () => {
+    const { acts, log } = fakes([toolReply(5), final()], { config: { fork: { ...fork, snapshot: "harness-snapshot:src-1" } } });
+    const { result } = await run(acts, "wf-fork");
+
+    expect(result.status).toBe("COMPLETED");
+    expect(log.sandboxes[0]).toMatchObject({ fromSnapshot: "harness-snapshot:src-1" });
+    // The model sees the copied steps, then the fork note, before its first new call.
+    const first = log.llmInputs[0]!;
+    expect(first.slice(1, 3)).toEqual(forkHistory);
+    expect(first[3]).toMatchObject({ role: "user" });
+    expect((first[3] as { content: string }).content).toMatch(/fork of an earlier run and continues at step 2.*restored from a snapshot/s);
+    // Counters resume: step 2 and 3, Step rows from index 2 (rows 0-1 were copied by startRun).
+    expect(result.steps).toBe(3);
+    expect(log.saved).toEqual([2, 4]);
+    expect(log.tools.map((t) => t.index)).toEqual([3]);
+  }, 60_000);
+
+  it("falls back to a fresh sandbox when the checkpoint is gone, and says so", async () => {
+    const { acts, log } = fakes([final()], { config: { fork: { ...fork, snapshot: "gone" } }, snapshotGone: true });
+    const { result } = await run(acts, "wf-fork-fresh");
+
+    expect(result.status).toBe("COMPLETED");
+    expect(log.sandboxes).toHaveLength(2);
+    expect(log.sandboxes[1]!.fromSnapshot).toBeUndefined();
+    expect((log.llmInputs[0]!.at(-1) as { content: string }).content).toMatch(/sandbox is new/);
+    expect(log.events.some((e) => e.type === "message" && /checkpoint not restored/.test(e.text))).toBe(true);
+  }, 60_000);
+
+  it("checkpoints before risky tools, at most once per 3 steps", async () => {
+    const { acts, log } = fakes([toolReply(1), toolReply(2), toolReply(3), toolReply(4), final()], { config: { checkpoints: true } });
+    const { result, history } = await run(acts, "wf-checkpoints");
+
+    expect(result.status).toBe("COMPLETED");
+    // Steps 1 and 4 (tool rows 1 and 7); steps 2 and 3 are too close to the last one.
+    expect(log.checkpoints.map((c) => c.stepIndex)).toEqual([1, 7]);
+    expect(log.checkpoints.every((c) => c.sandboxId === "sbx-1")).toBe(true);
+    await Worker.runReplayHistory({ workflowBundle }, history, "wf-checkpoints");
+  }, 60_000);
+
+  it("skips checkpoints for safe tools, and a failed checkpoint doesn't stop the tool", async () => {
+    const { acts, log } = fakes([toolReply(1), final()], { config: { checkpoints: true } });
+    acts.checkpointSandbox = async () => {
+      throw ApplicationFailure.nonRetryable("disk full");
+    };
+    const { result } = await run(acts, "wf-checkpoint-fails");
+    expect(result.status).toBe("COMPLETED");
+    expect(log.tools).toHaveLength(1);
+    expect(log.events.some((e) => e.type === "message" && /checkpoint failed: disk full/.test(e.text))).toBe(true);
+
+    const safe = fakes([toolReply(1), final()], { config: { checkpoints: true, policy: { risks: { bash: "safe" }, blocked: [] } } });
+    await run(safe.acts, "wf-checkpoint-safe");
+    expect(safe.log.checkpoints).toEqual([]);
   }, 60_000);
 });

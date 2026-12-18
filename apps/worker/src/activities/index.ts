@@ -5,7 +5,7 @@ export { callLLM } from "./llm.js";
 export { memoryPass, recallMemory } from "./memory.js";
 export { finishRun, saveStep, setRunStatus, startRun } from "./run.js";
 export { reviewToolCall } from "./review.js";
-export { createSandbox, pauseSandbox, resumeSandbox } from "./sandbox.js";
+export { checkpointSandbox, createSandbox, pauseSandbox, resumeSandbox } from "./sandbox.js";
 export { summarizeHistory } from "./summarize.js";
 export { runTool } from "./tools.js";
 export { notify } from "./notify.js";

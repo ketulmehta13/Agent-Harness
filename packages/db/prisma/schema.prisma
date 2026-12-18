@@ -160,6 +160,10 @@ model Run {
   scratchpad     String    @default("")
   /** Runs in the desktop sandbox (virtual screen + browser), so the dashboard can show a live view. */
   desktop        Boolean   @default(false)
+  /** Forked or replayed from this run. */
+  forkOfRunId    String?
+  /** The step the fork started at (earlier steps were copied); null for a replay. */
+  forkAtStep     Int?
   /** Set on helper runs (spawn_helper): the run that started this one. */
   parentRunId    String?
   createdAt      DateTime  @default(now())
@@ -169,6 +173,7 @@ model Run {
   approvals      Approval[]
   userMessages   UserMessage[]
   artifacts      Artifact[]
+  checkpoints    Checkpoint[]
 
   @@index([userId, createdAt])
   @@index([status])
@@ -195,6 +200,20 @@ model Artifact {
 
   @@unique([runId, kind, name])
   @@index([userId, createdAt])
+}
+
+/// A sandbox snapshot taken before a risky tool call (stepIndex = that call's Step index).
+/// A fork from a later step starts its sandbox from the latest one before the fork point.
+model Checkpoint {
+  id         String   @id @default(cuid())
+  runId      String
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stepIndex  Int
+  /// Docker image tag (local) or E2B snapshot id.
+  snapshotId String
+  createdAt  DateTime @default(now())
+
+  @@unique([runId, stepIndex])
 }
 
 model Step {

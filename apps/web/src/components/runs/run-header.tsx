@@ -22,6 +22,10 @@ type Props = {
   canCancel: boolean;
   cancelling: boolean;
   onCancel: () => void;
+  /** Extra buttons (Fork, Replay). */
+  actions?: React.ReactNode;
+  /** This run is a fork / replay of another. */
+  forkOf?: { runId: string; step: number | null } | undefined;
 };
 
 export function RunHeader(p: Props) {
@@ -43,6 +47,7 @@ export function RunHeader(p: Props) {
           <Copy className="size-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
         </button>
         <div className="ml-auto flex items-center gap-2">
+          {p.actions}
           {p.canCancel && (
             <Button variant="outline" size="sm" onClick={p.onCancel} disabled={p.cancelling}>
               <Square className="size-3.5" />
@@ -61,6 +66,16 @@ export function RunHeader(p: Props) {
         <Meta label="Step" value={<span className="text-foreground">{p.step} / {p.maxSteps}</span>} />
         {p.agentName && <Meta label="Agent" value={<span className="text-foreground">{p.agentName}</span>} />}
         <Pill>{p.source}</Pill>
+        {p.forkOf && (
+          <Meta
+            label={p.forkOf.step ? "Forked from" : "Replay of"}
+            value={
+              <Link href={`/runs/${p.forkOf.runId}`} className="font-mono text-foreground underline-offset-4 hover:underline">
+                {p.forkOf.runId.slice(0, 10)}…{p.forkOf.step ? ` at step ${p.forkOf.step}` : ""}
+              </Link>
+            }
+          />
+        )}
         {p.stream !== "closed" && (
           <span className="inline-flex items-center gap-1.5 text-xs">
             <span className={p.stream === "open" ? "size-1.5 rounded-full bg-success" : "size-1.5 animate-pulse rounded-full bg-warning"} />

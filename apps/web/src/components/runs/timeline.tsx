@@ -1,5 +1,5 @@
 "use client";
-import { AlertTriangle, ChevronRight, Info, Sparkles } from "lucide-react";
+import { AlertTriangle, ChevronRight, GitBranch, Info, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { formatCost, formatDuration, unwrapUntrusted } from "@/lib/format";
 import type { TimelineItem, ToolItem } from "@/lib/timeline";
@@ -7,17 +7,42 @@ import { cn } from "@/lib/utils";
 import { Markdown } from "../markdown";
 import { ToolBadge } from "../status";
 
-export function Timeline({ items, running }: { items: TimelineItem[]; running: boolean }) {
+type Props = {
+  items: TimelineItem[];
+  running: boolean;
+  /** Fork from a step: shown on the first item of each saved step up to forkUpTo. */
+  onFork?: ((step: number) => void) | undefined;
+  forkUpTo?: number;
+};
+
+export function Timeline({ items, running, onFork, forkUpTo = 0 }: Props) {
   if (items.length === 0) {
     return <p className="py-10 text-center text-muted-foreground">{running ? "Waiting for the first step…" : "No steps recorded."}</p>;
   }
+  const marked = new Set<number>();
   return (
     <ol className="space-y-2">
-      {items.map((it) => (
-        <li key={it.key} className="animate-in-up">
-          {it.kind === "thought" ? <Thought text={it.text} step={it.step} model={it.model} costUsd={it.costUsd} /> : it.kind === "tool" ? <ToolCall item={it} /> : <Note text={it.text} tone={it.tone} />}
-        </li>
-      ))}
+      {items.map((it) => {
+        const step = it.kind === "note" ? 0 : it.step;
+        const fork = onFork && step > 0 && step <= forkUpTo && !marked.has(step);
+        if (fork) marked.add(step);
+        return (
+          <li key={it.key} className={cn("animate-in-up", fork && "group/step relative")}>
+            {it.kind === "thought" ? <Thought text={it.text} step={it.step} model={it.model} costUsd={it.costUsd} /> : it.kind === "tool" ? <ToolCall item={it} /> : <Note text={it.text} tone={it.tone} />}
+            {fork && (
+              <button
+                type="button"
+                onClick={() => onFork(step)}
+                className="absolute right-1 top-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground opacity-100 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/step:opacity-100"
+                title={`Start a new run that redoes step ${step}`}
+              >
+                <GitBranch className="size-3" />
+                Fork from here
+              </button>
+            )}
+          </li>
+        );
+      })}
       {running && (
         <li className="flex items-center gap-2 px-1 py-2 text-muted-foreground">
           <span className="size-1.5 animate-pulse rounded-full bg-primary" />
