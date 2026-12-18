@@ -30,6 +30,7 @@ import type { RunEvent, RunRequest, ToolCall, ToolResult } from "@harness/shared
 import type * as activities from "../activities/index.js";
 import type { RunConfig } from "../activities/run.js";
 import type { ToolOutcome } from "../tools/execute.js";
+import { MCP_PREFIX, type McpToolDef } from "../tools/mcp-types.js";
 import { authorize, notRunResult, SKIPS_ARE_PAST, type Decision, type NotRunReason } from "../core/authorize.js";
 import { wrapUntrusted } from "../lib/untrusted.js";
 import {
@@ -294,7 +295,9 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     }
     const limits = { ...DEFAULT_LIMITS, maxSteps: config.maxSteps };
     // runId: each paid call lands in the cost ledger under this run.
-    const llmOpts = { runId, tools: config.tools, ...(config.model ? { model: config.model } : {}) };
+    // Connector tools go to the model as name + description only; runTool gets the full definition when needed.
+    const mcpStubs = config.mcpTools?.map((t) => ({ name: t.name, description: t.description }));
+    const llmOpts = { runId, tools: config.tools, ...(config.model ? { model: config.model } : {}), ...(mcpStubs?.length ? { mcpTools: mcpStubs } : {}) };
     const history = transcript.history; // appended to in place; buildContext reads it each step
     // Set by createSandbox above, or carried from the previous run.
     const activeSandboxId = sandboxId!;
@@ -386,7 +389,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         await emit({ type: "message", text: "sandbox resumed" });
       }
       if (call.name === SPAWN_HELPER) return runHelper(call, idx);
-      return tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call });
+      const mcpTools = mcpFor(call.name, config.mcpTools);
+      return tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call, ...(mcpTools.length ? { mcpTools } : {}) });
     };
 
     /** spawn_helper: runs a helper agent as a child workflow and returns its short report. */
@@ -620,6 +624,13 @@ function describeCall(call: ToolCall): string {
 }
 
 /** startRun refused the run: the owner's daily budget is used up (feature 5). */
+/** The connector definitions a call needs: its own, or all of them for get_tool_details. Keeps history small. */
+function mcpFor(name: string, defs: McpToolDef[] | undefined): McpToolDef[] {
+  if (!defs?.length) return [];
+  if (name === "get_tool_details") return defs;
+  return name.startsWith(MCP_PREFIX) ? defs.filter((d) => d.name === name) : [];
+}
+
 function isBudgetRefusal(err: unknown): boolean {
   return err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.type === "BudgetExceeded";
 }

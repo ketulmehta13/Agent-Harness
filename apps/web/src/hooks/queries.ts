@@ -1,7 +1,7 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TaskTemplate } from "@harness/shared";
-import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink } from "@/lib/api";
+import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
@@ -13,6 +13,7 @@ export const keys = {
   usage: ["usage"] as const,
   notifications: ["notifications"] as const,
   templates: ["templates"] as const,
+  connectors: ["connectors"] as const,
 };
 
 export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/me") });
@@ -44,6 +45,25 @@ export function useStartRun() {
 /** The template gallery; built-ins change only with a deploy, so no polling. */
 export const useTemplates = () =>
   useQuery({ queryKey: keys.templates, queryFn: async () => (await api<{ items: TaskTemplate[] }>("/templates")).items, staleTime: 5 * 60_000 });
+
+export const useConnectors = () =>
+  useQuery({ queryKey: keys.connectors, queryFn: () => api<{ items: Connector[]; presets: ConnectorPreset[] }>("/connectors") });
+
+export function useConnectorActions() {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.connectors });
+  return {
+    save: useMutation({
+      mutationFn: ({ id, ...body }: Partial<ConnectorInput> & { id?: string }) =>
+        id ? api<Connector>(`/connectors/${id}`, { method: "PATCH", body }) : api<Connector>("/connectors", { method: "POST", body }),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({ mutationFn: (id: string) => api(`/connectors/${id}`, { method: "DELETE" }), onSuccess: refresh }),
+    discover: useMutation({
+      mutationFn: (body: { url: string; authEnv: string | null }) => api<{ tools: DiscoveredTool[] }>("/connectors/discover", { method: "POST", body }),
+    }),
+  };
+}
 
 /** Spend and budget; polled while runs spend in the background. */
 export const useUsage = () => useQuery({ queryKey: keys.usage, queryFn: () => api<UsageReport>("/usage"), refetchInterval: 15_000 });

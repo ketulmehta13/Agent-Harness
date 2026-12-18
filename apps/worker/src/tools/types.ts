@@ -23,6 +23,8 @@ export interface Tool<I> {
   /** Keep under 4,000 characters. */
   description: string;
   schema: z.ZodType<I>;
+  /** JSON Schema shown to the model instead of one derived from `schema` (connector tools bring their own). */
+  inputJsonSchema?: Record<string, unknown>;
   /**
    * safe: read-only. review: changes sandbox state. irreversible: needs a human approval
    * before running (see core/authorize.ts).

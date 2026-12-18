@@ -1,11 +1,14 @@
-import { ApplicationFailure } from "@temporalio/activity";
+import { ApplicationFailure, log } from "@temporalio/activity";
+import { listServerTools, mcpToolName } from "@harness/mcp";
 import { budgetMessage, budgetStatus, Prisma, prisma } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import { TemplateAgentSchema, type RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
 import type { SkillInfo } from "../core/memory.js";
 import { listSkills } from "../memory/store.js";
+import type { McpToolDef } from "../tools/mcp-types.js";
 import { allTools, defaultTools, HARNESS_TOOLS } from "../tools/registry.js";
+import type { Risk } from "../tools/types.js";
 import { forgetSandbox, llmSetup, sandboxFor } from "./context.js";
 
 /**
@@ -34,6 +37,8 @@ export type RunConfig = {
   threadTtlMs: number;
   /** Git author set in the sandbox (user.name / user.email); from the agent's config, never an AI name. */
   git?: GitIdentity;
+  /** Tools from the user's MCP connectors (names are also in `tools`, risks in `policy`). */
+  mcpTools?: McpToolDef[];
 };
 
 export type GitIdentity = { name: string; email: string };
@@ -113,12 +118,66 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     if (budget.exceeded) throw ApplicationFailure.nonRetryable(budgetMessage(budget), "BudgetExceeded");
   }
   const owner = await prisma.user.findUnique({ where: { id: req.userId }, select: { email: true } });
+  const base = runConfig(agent);
+  const mcpTools = await connectorTools(req.userId, req.agentId);
   return {
-    ...runConfig(agent),
+    ...base,
+    ...(mcpTools.length
+      ? {
+          mcpTools,
+          tools: [...base.tools, ...mcpTools.map((t) => t.name)],
+          policy: { ...base.policy, risks: { ...base.policy.risks, ...Object.fromEntries(mcpTools.map((t) => [t.name, t.risk])) } },
+        }
+      : {}),
     compactAtTokens: llmSetup().compactAtTokens,
     skills: await listSkills(),
     git: gitIdentity(agent, owner?.email),
   };
+}
+
+const RISKS: Risk[] = ["safe", "review", "irreversible"];
+
+/**
+ * The user's enabled connectors (all-runs ones plus this agent's), each asked for its tools; only the
+ * allowed ones are kept. A server that's down or refuses is skipped with a warning: the run still
+ * starts, just without that connector's tools.
+ */
+export async function connectorTools(userId: string, agentId: string | undefined, env: NodeJS.ProcessEnv = process.env): Promise<McpToolDef[]> {
+  const rows = await prisma.connector.findMany({
+    where: { userId, enabled: true, OR: [{ agentId: null }, ...(agentId ? [{ agentId }] : [])] },
+    orderBy: { name: "asc" },
+  });
+  const lists = await Promise.all(
+    rows
+      .filter((c) => c.allowedTools.length > 0)
+      .map(async (c) => {
+        const target = { id: c.id, name: c.name, url: c.url, authEnv: c.authEnv };
+        try {
+          const offered = await listServerTools(target, env);
+          const risk = RISKS.includes(c.risk as Risk) ? (c.risk as Risk) : "review";
+          return offered
+            .filter((t) => c.allowedTools.includes(t.name))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((t): McpToolDef => ({
+              name: mcpToolName(c.name, t.name),
+              remoteName: t.name,
+              description: t.description.slice(0, 3_000),
+              inputSchema: t.inputSchema,
+              risk,
+              connector: target,
+            }));
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          try {
+            log.warn("connector skipped", { connector: c.name, error });
+          } catch {
+            console.warn(`[worker] connector ${c.name} skipped: ${error}`);
+          }
+          return [];
+        }
+      }),
+  );
+  return lists.flat();
 }
 
 export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = process.env): RunConfig {

@@ -54,6 +54,7 @@ model User {
   notifyEmail      Boolean  @default(false)
   createdAt    DateTime @default(now())
   agents       Agent[]
+  connectors   Connector[]
 }
 
 /// A saved agent configuration. A run started with an agentId uses these instead of the defaults.
@@ -98,7 +99,34 @@ model Agent {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   runs         Run[]
+  connectors   Connector[]
 
+  @@index([userId])
+}
+
+/// An MCP server a user's runs can call as tools (mcp__<name>__<tool>). packages/mcp talks to it.
+model Connector {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Only this agent's runs get it; null = every run of the user.
+  agentId      String?
+  agent        Agent?   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  /// Slug, part of the tool names: [a-z][a-z0-9_-]{0,23}. Unique per user.
+  name         String
+  /// Streamable HTTP endpoint; https only (MCP_INSECURE_HOSTS lists exceptions).
+  url          String
+  /// Name of the env var (MCP_*) on the worker and API holding a bearer token. The token itself is never stored.
+  authEnv      String?
+  /// Tool names (as the server names them) the model may call. Empty = none.
+  allowedTools String[]
+  /// safe | review (reviewer model checks each call) | irreversible (human approval for each call).
+  risk         String   @default("review")
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([userId, name])
   @@index([userId])
 }
 

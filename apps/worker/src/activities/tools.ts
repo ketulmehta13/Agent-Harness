@@ -3,7 +3,8 @@ import { runChannel } from "@harness/shared";
 import type { RunEvent, ToolCall } from "@harness/shared";
 import { executeToolCall } from "../tools/execute.js";
 import type { ToolOutcome } from "../tools/execute.js";
-import { allTools, toolMap } from "../tools/registry.js";
+import type { McpToolDef } from "../tools/mcp-types.js";
+import { toolsWith } from "../tools/registry.js";
 import { llmSetup, redisClient, sandboxFor, withHeartbeat } from "./context.js";
 
 export type RunToolInput = {
@@ -17,9 +18,9 @@ export type RunToolInput = {
   /** Global step-row index: (runId, index) is the idempotency key `runId:stepIndex`. */
   index: number;
   call: ToolCall;
+  /** Connector tools this call may need (the one being called, or all of them for get_tool_details). */
+  mcpTools?: McpToolDef[];
 };
-
-const tools = toolMap(allTools);
 
 /**
  * Runs one tool call in the run's sandbox, at most once per (runId, index) as far as we can tell:
@@ -42,7 +43,7 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
   const outcome = await withHeartbeat(() =>
     executeToolCall(
       call,
-      tools,
+      toolsWith(input.mcpTools ?? []),
       sandbox,
       // Live stdout goes straight to Redis: streaming through workflow history would bloat it.
       { runId, userId: input.userId, step, index, emit: publish, onStdout: (chunk) => publish({ type: "stdout", step, chunk }) },

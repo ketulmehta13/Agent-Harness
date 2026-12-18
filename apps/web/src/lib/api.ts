@@ -67,6 +67,24 @@ export type Me = {
   integrations: { llmProvider: "groq" | "claude"; groq: boolean; anthropic: boolean; e2b: boolean; sandbox: "local" | "e2b"; githubWebhook: boolean } | null;
 };
 /** Today's spend against the daily budget (UTC day). dailyBudgetUsd null = no cap. */
+export type ConnectorRisk = "safe" | "review" | "irreversible";
+/** An MCP server the user's runs can call. tokenSet: whether the named MCP_* env var is set on the server (never its value). */
+export type Connector = {
+  id: string;
+  name: string;
+  url: string;
+  authEnv: string | null;
+  allowedTools: string[];
+  risk: ConnectorRisk;
+  agentId: string | null;
+  enabled: boolean;
+  tokenSet: boolean | null;
+  updatedAt: string;
+};
+export type ConnectorInput = Pick<Connector, "name" | "url" | "authEnv" | "allowedTools" | "risk" | "agentId" | "enabled">;
+export type ConnectorPreset = { name: string; title: string; url: string; authEnv: string; allowedTools: string[]; risk: ConnectorRisk; note: string; tokenSet: boolean };
+export type DiscoveredTool = { name: string; description: string };
+
 /** GET /me/notifications: "available" = set up on the server; linked/enabled = the user's choice. */
 export type NotificationSettings = {
   telegram: { available: boolean; linked: boolean; botUsername: string | null };

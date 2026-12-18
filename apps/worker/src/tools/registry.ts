@@ -8,6 +8,8 @@ import { gitCommitTool } from "./git-commit.js";
 import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
 import { toToolSchema, toToolStub } from "./schema.js";
+import { mcpTool } from "./mcp-tool.js";
+import type { McpToolDef } from "./mcp-types.js";
 import type { AnyTool } from "./types.js";
 import { writeFileTool } from "./write-file.js";
 
@@ -32,10 +34,24 @@ export const allTools: AnyTool[] = [...defaultTools, getToolDetailsTool, ...memo
  * The tool list sent to the model: get_tool_details in full, every other tool as a name-only stub.
  * Filtered in registry order, so the list (the head of the prompt cache) is stable for a given set.
  */
-export function offeredToolSchemas(names: string[]): ToolSchema[] {
-  return allTools
-    .filter((t) => names.includes(t.name))
-    .map((t) => (t === getToolDetailsTool ? toToolSchema(t) : toToolStub(t)));
+export function offeredToolSchemas(names: string[], mcp: Pick<McpToolDef, "name" | "description">[] = []): ToolSchema[] {
+  const own = allTools.filter((t) => names.includes(t.name)).map((t) => (t === getToolDetailsTool ? toToolSchema(t) : toToolStub(t)));
+  // Connector tools after the harness's own, in the order startRun fixed: stable for the prompt cache.
+  const connectors = mcp
+    .filter((d) => names.includes(d.name))
+    .map((d) => {
+      const first = d.description.split(/(?<=\.)\s/)[0] || `A tool from an MCP connector.`;
+      return { name: d.name, description: `${first} Call get_tool_details for its parameters before first use.`, inputSchema: { type: "object" } };
+    });
+  return [...own, ...connectors];
+}
+
+/** The tools runTool can execute: the harness's own plus this run's connector tools (get_tool_details knows both). */
+export function toolsWith(mcp: McpToolDef[]): Map<string, AnyTool> {
+  if (!mcp.length) return toolMap(allTools);
+  const extra = mcp.map((d) => mcpTool(d));
+  const details = makeGetToolDetails([...defaultTools, ...memoryTools, ...extra]) as AnyTool;
+  return toolMap([...allTools.map((t) => (t === getToolDetailsTool ? details : t)), ...extra]);
 }
 
 export function toolMap(tools: AnyTool[]): Map<string, AnyTool> {

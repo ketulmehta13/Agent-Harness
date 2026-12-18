@@ -2,6 +2,7 @@ import { ApplicationFailure } from "@temporalio/activity";
 import { costUsd, LLMStopError } from "@harness/llm";
 import type { ChatResponse } from "@harness/llm";
 import type { Msg } from "@harness/shared";
+import type { McpToolDef } from "../tools/mcp-types.js";
 import { offeredToolSchemas } from "../tools/registry.js";
 import { llmSetup, withHeartbeat } from "./context.js";
 import { recordCost } from "./costs.js";
@@ -13,6 +14,8 @@ export type CallLLMInput = {
   tools: string[];
   /** Model override; absent = provider default from env. */
   model?: string;
+  /** Connector tools (name + description; offered as name-only stubs like the rest). */
+  mcpTools?: Pick<McpToolDef, "name" | "description">[];
   /** The run this call belongs to: its cost goes in the ledger (absent = not recorded). */
   runId?: string;
 };
@@ -31,7 +34,7 @@ export async function callLLM(input: CallLLMInput): Promise<CallLLMResult> {
         system: input.system,
         messages: input.messages,
         // Names only (plus get_tool_details), in registry order: a small, stable head of the prompt cache.
-        tools: offeredToolSchemas(input.tools),
+        tools: offeredToolSchemas(input.tools, input.mcpTools),
         model: input.model ?? llm.model,
         ...(llm.effort ? { effort: llm.effort } : {}),
       }),

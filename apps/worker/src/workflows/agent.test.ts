@@ -46,7 +46,7 @@ type FakeOpts = {
 function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
   const log = {
     saved: [] as number[],
-    tools: [] as { index: number; call: ToolCall; sandboxId: string }[],
+    tools: [] as { index: number; call: ToolCall; sandboxId: string; mcp?: string[] }[],
     events: [] as RunEvent[],
     finished: [] as Parameters<Acts["finishRun"]>[0][],
     approvals: [] as { requested?: number; resolved?: string }[],
@@ -101,8 +101,8 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
       return { applied: 1, rejected: 0, usage, costUsd: 0 };
     },
     saveStep: async (s) => void log.saved.push(s.index),
-    runTool: async ({ index, call, sandboxId }) => {
-      log.tools.push({ index, call, sandboxId });
+    runTool: async ({ index, call, sandboxId, mcpTools }) => {
+      log.tools.push({ index, call, sandboxId, ...(mcpTools ? { mcp: mcpTools.map((t) => t.name) } : {}) });
       return { output: `out ${index}`, isError: false, durationMs: 5 };
     },
     requestApproval: async ({ stepIndex }) => {
@@ -199,6 +199,43 @@ describe("agentWorkflow", () => {
     // The sandbox is still handed to finishRun so it gets cleaned up.
     expect(log.finished[0]).toMatchObject({ status: "FAILED", sandboxId: "sbx-1" });
   }, 60_000);
+
+  describe("MCP connector tools", () => {
+    const weather = {
+      name: "mcp__mock__get_weather",
+      remoteName: "get_weather",
+      description: "Weather for a city. Returns one line.",
+      inputSchema: { type: "object" },
+      risk: "review" as const,
+      connector: { id: "c1", name: "mock", url: "https://mcp.example/mcp", authEnv: null },
+    };
+    const other = { ...weather, name: "mcp__mock__other", remoteName: "other", risk: "irreversible" as const };
+    const config = {
+      tools: ["bash", weather.name, other.name],
+      mcpTools: [weather, other],
+      policy: { risks: { bash: "review" as const, [weather.name]: "review" as const, [other.name]: "irreversible" as const }, blocked: [] },
+    };
+
+    it("offers connector tools as stubs and sends runTool only the definition the call needs", async () => {
+      const { acts, log } = fakes([reply([{ id: "m1", name: weather.name, input: { city: "Pune" } }]), final()], { config });
+      const { result } = await run(acts, "wf-mcp-1");
+      expect(result.status).toBe("COMPLETED");
+      expect(log.llmCalls[0]).toMatchObject({ mcpTools: [{ name: weather.name, description: weather.description }, { name: other.name }] });
+      expect(log.llmCalls[0]!.mcpTools![0]).not.toHaveProperty("connector");
+      expect(log.tools).toEqual([expect.objectContaining({ call: expect.objectContaining({ name: weather.name }), mcp: [weather.name] })]);
+    }, 60_000);
+
+    it("an irreversible connector tool waits for a human approval like any other", async () => {
+      const { acts, log } = fakes([reply([{ id: "m2", name: other.name, input: {} }]), final()], { config });
+      const { result } = await run(acts, "wf-mcp-2", async (h) => {
+        await approvalPending(h);
+        await h.signal(approvalSignal, false);
+      });
+      expect(result.status).toBe("COMPLETED");
+      expect(log.approvals.at(-1)).toEqual({ resolved: "REJECTED" });
+      expect(log.tools).toHaveLength(0);
+    }, 60_000);
+  });
 
   describe("notifications", () => {
     it("tells the owner when approval is needed (with the approval id) and when the run finishes", async () => {

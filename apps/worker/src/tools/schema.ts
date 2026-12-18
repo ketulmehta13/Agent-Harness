@@ -4,6 +4,7 @@ import type { AnyTool } from "./types.js";
 
 /** zod -> JSON Schema for the model. zod stays the source of truth; inputs are re-validated with it. */
 export function toToolSchema(tool: AnyTool): ToolSchema {
+  if (tool.inputJsonSchema) return { name: tool.name, description: tool.description, inputSchema: tool.inputJsonSchema };
   const { $schema: _ignored, ...inputSchema } = z.toJSONSchema(tool.schema) as Record<string, unknown>;
   return { name: tool.name, description: tool.description, inputSchema };
 }

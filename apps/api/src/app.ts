@@ -5,6 +5,7 @@ import { readiness } from "./lib/health.js";
 import { cors, requireAuth } from "./lib/middleware.js";
 import { agentRoutes } from "./routes/agents.js";
 import { authRoutes } from "./routes/auth.js";
+import { connectorRoutes } from "./routes/connectors.js";
 import { meRoutes } from "./routes/me.js";
 import { messageRoutes } from "./routes/messages.js";
 import { runRoutes } from "./routes/runs.js";
@@ -41,6 +42,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/messages", auth, messageRoutes(deps));
   app.use("/usage", auth, usageRoutes(deps));
   app.use("/templates", auth, templateRoutes(deps));
+  app.use("/connectors", auth, connectorRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

@@ -20,6 +20,7 @@
   "dependencies": {
     "@harness/db": "workspace:*",
     "@harness/llm": "workspace:*",
+    "@harness/mcp": "workspace:*",
     "@harness/sandbox": "workspace:*",
     "@harness/shared": "workspace:*",
     "@opentelemetry/api": "1.10.0",
