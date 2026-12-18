@@ -1,0 +1,16 @@
+#!/bin/sh
+# PID 1 of a harness Firecracker microVM (kernel arg init=/sbin/fc-init). Mounts the basics, then becomes the exec
+# agent. There is no network device in the VM, so nothing to configure there (deny-all by construction).
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+mount -t tmpfs tmpfs /tmp
+mount -o remount,rw / 2>/dev/null
+hostname sandbox 2>/dev/null
+export HOME=/root PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin LANG=C.UTF-8
+mkdir -p /workspace
+cd /workspace
+exec python3 /opt/fc-agent.py

@@ -30,7 +30,7 @@ export type Integrations = {
   groq: boolean;
   anthropic: boolean;
   e2b: boolean;
-  sandbox: "local" | "e2b";
+  sandbox: "local" | "e2b" | "firecracker";
   githubWebhook: boolean;
 };
 
@@ -76,7 +76,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       groq: isSet(env.GROQ_API_KEY),
       anthropic: isSet(env.ANTHROPIC_API_KEY),
       e2b: isSet(env.E2B_API_KEY),
-      sandbox: env.SANDBOX === "e2b" ? "e2b" : "local",
+      sandbox: env.SANDBOX === "e2b" || env.SANDBOX === "firecracker" ? env.SANDBOX : "local",
       githubWebhook: Boolean(e.GITHUB_WEBHOOK_SECRET),
     },
   };

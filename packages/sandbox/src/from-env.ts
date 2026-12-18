@@ -1,8 +1,9 @@
 import { E2BSandbox } from "./e2b.js";
+import { FirecrackerSandbox, firecrackerConfigFromEnv } from "./firecracker.js";
 import { DESKTOP_IMAGE, HARNESS_IMAGE, imageExists, LocalDockerSandbox } from "./local-docker.js";
 import type { AgentSandbox } from "./sandbox.js";
 
-export type SandboxKind = "local" | "e2b";
+export type SandboxKind = "local" | "e2b" | "firecracker";
 
 export type SandboxFromEnvOptions = {
   /** Deterministic name/metadata so retries can find the same sandbox (local Docker reuses it). */
@@ -16,7 +17,7 @@ export type SandboxFromEnvOptions = {
   fromSnapshot?: string;
 };
 
-/** SANDBOX=local (default, Docker) | e2b (needs E2B_API_KEY). */
+/** SANDBOX=local (default, Docker) | e2b (needs E2B_API_KEY) | firecracker (Linux + /dev/kvm, self-hosted microVMs). */
 export async function sandboxFromEnv(opts: SandboxFromEnvOptions = {}): Promise<AgentSandbox> {
   const env = opts.env ?? process.env;
   const kind = env.SANDBOX || "local";
@@ -43,7 +44,15 @@ export async function sandboxFromEnv(opts: SandboxFromEnvOptions = {}): Promise<
       ...(opts.runId ? { metadata: { runId: opts.runId } } : {}),
     });
   }
-  throw new Error(`Unknown SANDBOX "${kind}". Use "local" or "e2b".`);
+  if (kind === "firecracker") {
+    if (opts.desktop) throw new Error("Desktop runs need SANDBOX=local for now (live view is local Docker only).");
+    // No network device in the VM: deny-all, so allowOut has nothing to open (like local Docker in dev).
+    return FirecrackerSandbox.create(firecrackerConfigFromEnv(env), {
+      ...(opts.runId ? { name: `harness-${opts.runId}` } : {}),
+      ...(opts.fromSnapshot ? { fromSnapshot: opts.fromSnapshot } : {}),
+    });
+  }
+  throw new Error(`Unknown SANDBOX "${kind}". Use "local", "e2b" or "firecracker".`);
 }
 
 /** Reattach to an existing sandbox by id: how activities on any worker find the run's sandbox. */
@@ -51,10 +60,12 @@ export async function connectSandboxFromEnv(
   sandboxId: string,
   opts: { allowOut?: string[]; env?: NodeJS.ProcessEnv } = {},
 ): Promise<AgentSandbox> {
-  const kind = (opts.env ?? process.env).SANDBOX || "local";
+  const env = opts.env ?? process.env;
+  const kind = env.SANDBOX || "local";
   if (kind === "local") return LocalDockerSandbox.connect(sandboxId);
   if (kind === "e2b") return E2BSandbox.connect(sandboxId, opts.allowOut ?? []);
-  throw new Error(`Unknown SANDBOX "${kind}". Use "local" or "e2b".`);
+  if (kind === "firecracker") return FirecrackerSandbox.connect(sandboxId, firecrackerConfigFromEnv(env));
+  throw new Error(`Unknown SANDBOX "${kind}". Use "local", "e2b" or "firecracker".`);
 }
 
 let warned = false;

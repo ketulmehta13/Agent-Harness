@@ -79,7 +79,7 @@ export type AgentInput = Pick<Agent, "name" | "systemPrompt" | "model" | "tools"
 export type Schedule = { id: string; task: string; agentId?: string; cron?: string; intervalSeconds?: number; nextRunAt?: string; paused: boolean };
 export type Me = {
   user: { id: string; email: string; createdAt: string };
-  integrations: { llmProvider: "groq" | "claude"; groq: boolean; anthropic: boolean; e2b: boolean; sandbox: "local" | "e2b"; githubWebhook: boolean } | null;
+  integrations: { llmProvider: "groq" | "claude"; groq: boolean; anthropic: boolean; e2b: boolean; sandbox: "local" | "e2b" | "firecracker"; githubWebhook: boolean } | null;
 };
 /** Today's spend against the daily budget (UTC day). dailyBudgetUsd null = no cap. */
 export type ConnectorRisk = "safe" | "review" | "irreversible";
