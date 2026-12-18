@@ -6,3 +6,4 @@ export * from "./events.js";
 export * from "./template.js";
 export * from "./files.js";
 export * from "./memory.js";
+export * from "./workspace.js";

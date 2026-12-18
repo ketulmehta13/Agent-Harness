@@ -6,6 +6,8 @@ import { attachedFilesNote, checkTemplateValues, INPUT_LIMITS, renderTemplate, r
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { need, runAccess, workspaceId } from "../lib/workspace.js";
+import type { Role } from "@harness/shared/workspace";
 import { answerApproval } from "../services/approvals.js";
 import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
@@ -54,15 +56,11 @@ export function runRoutes(deps: AppDeps): Router {
   const { db, control } = deps;
   const r = Router();
 
-  /** The run, if it belongs to this user. Someone else's run is "not found", not "forbidden". */
-  const owned = async (id: string, uid: string) => {
-    const run = await db.run.findFirst({ where: { id, userId: uid } });
-    if (!run) throw notFound("run");
-    return run;
-  };
-  /** Signals only make sense while that exact execution runs. */
+  /** The run, if the caller has at least role `min` in its workspace (see lib/workspace.ts). */
+  const owned = async (id: string, uid: string, min: Role) => (await runAccess(db, uid, id, min)).run;
+  /** Signals only make sense while that exact execution runs. Changing a run needs member. */
   const active = async (id: string, uid: string) => {
-    const run = await owned(id, uid);
+    const run = await owned(id, uid, "member");
     if (!(await control.isActive(run.workflowId, run.id))) {
       const lost = await failIfLost(db, control, run);
       throw conflict(`run is not active (status ${lost ? "FAILED" : run.status})`);
@@ -76,7 +74,7 @@ export function runRoutes(deps: AppDeps): Router {
    */
   const startFrom = async (
     uid: string,
-    src: { id: string; task: string; agentId: string | null; templateId: string | null; desktop: boolean },
+    src: { id: string; task: string; agentId: string | null; templateId: string | null; desktop: boolean; workspaceId: string | null },
     opts: { task?: string; beforeIndex?: number; idempotencyKey?: string },
   ) => {
     const key = `${uid}:${opts.idempotencyKey ?? randomUUID()}`;
@@ -89,6 +87,8 @@ export function runRoutes(deps: AppDeps): Router {
       userId: uid,
       task: opts.task ?? src.task,
       idempotencyKey: key,
+      // The new run lives where its source does.
+      ...(src.workspaceId ? { workspaceId: src.workspaceId } : {}),
       ...(src.agentId ? { agentId: src.agentId } : {}),
       ...(src.templateId ? { templateId: src.templateId } : {}),
       ...(src.desktop ? { desktop: true } : {}),
@@ -102,10 +102,13 @@ export function runRoutes(deps: AppDeps): Router {
   r.post("/", async (req, res) => {
     const body = StartRun.parse(req.body);
     const uid = userId(res);
-    if (body.agentId && !(await db.agent.findFirst({ where: { id: body.agentId, userId: uid } }))) throw notFound("agent");
+    // Viewers can't start runs (feature 16).
+    need(res, "member");
+    const ws = workspaceId(res);
+    if (body.agentId && !(await db.agent.findFirst({ where: { id: body.agentId, workspaceId: ws } }))) throw notFound("agent");
     let task = body.task ?? "";
     if (body.template) {
-      const t = await loadTemplate(db, body.template.id);
+      const t = await loadTemplate(db, body.template.id, ws);
       if (!t) throw notFound("template");
       const errors = checkTemplateValues(t.fields, body.template.values);
       if (Object.keys(errors).length) {
@@ -140,6 +143,7 @@ export function runRoutes(deps: AppDeps): Router {
     const runReq: RunRequest = {
       source: body.threadId ? "chat" : "api",
       userId: uid,
+      workspaceId: ws,
       task,
       idempotencyKey: key,
       ...(body.template ? { templateId: body.template.id } : {}),
@@ -157,7 +161,7 @@ export function runRoutes(deps: AppDeps): Router {
   r.get("/", async (req, res) => {
     const q = ListRuns.parse(req.query);
     const rows = await db.run.findMany({
-      where: { userId: userId(res), ...(q.status ? { status: q.status } : {}), ...(q.agentId ? { agentId: q.agentId } : {}) },
+      where: { workspaceId: workspaceId(res), ...(q.status ? { status: q.status } : {}), ...(q.agentId ? { agentId: q.agentId } : {}) },
       // id breaks createdAt ties, so the cursor order is total and pages never skip or repeat a row.
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: q.limit + 1,
@@ -178,9 +182,10 @@ export function runRoutes(deps: AppDeps): Router {
   });
 
   r.get("/:id", async (req, res) => {
+    const { role } = await runAccess(db, userId(res), req.params.id!, "viewer");
     const load = () =>
       db.run.findFirst({
-        where: { id: req.params.id!, userId: userId(res) },
+        where: { id: req.params.id! },
         include: { steps: { orderBy: { index: "asc" } }, approvals: { orderBy: { createdAt: "asc" } }, userMessages: { orderBy: { index: "asc" } },
           // For the dashboard header ("step x/max", agent name) in the same request.
           agent: { select: { id: true, name: true, model: true, maxSteps: true } },
@@ -191,7 +196,8 @@ export function runRoutes(deps: AppDeps): Router {
     const run = await load();
     if (!run) throw notFound("run");
     // Lost workflow: reload, so the status and the cancelled approvals both show.
-    res.json((await failIfLost(db, control, run)) ? await load() : run);
+    // yourRole: the dashboard hides what the caller can't do (approve, cancel, fork).
+    res.json({ ...((await failIfLost(db, control, run)) ? await load() : run), yourRole: role });
   });
 
   r.get("/:id/stream", streamRun(deps));
@@ -206,7 +212,8 @@ export function runRoutes(deps: AppDeps): Router {
   r.post("/:id/approvals/:approvalId", async (req, res) => {
     const { approved } = Decision.parse(req.body);
     const uid = userId(res);
-    const run = await owned(req.params.id!, uid);
+    // Only approvers (and owners) answer approvals, in the run's own workspace.
+    const run = await owned(req.params.id!, uid, "approver");
     await answerApproval({ db, control }, run, req.params.approvalId!, approved, { userId: uid, via: "web" });
     res.status(202).json({ ok: true });
   });
@@ -225,7 +232,7 @@ export function runRoutes(deps: AppDeps): Router {
   r.post("/:id/fork", async (req, res) => {
     const body = Fork.parse(req.body);
     const uid = userId(res);
-    const run = await owned(req.params.id!, uid);
+    const run = await owned(req.params.id!, uid, "member");
     // A thread's history is a conversation with many turns; forking one isn't supported.
     if (run.threadId) throw new HttpError(400, "chat threads can't be forked; start a new run instead");
     // Step N = the N-th agent model call (what the run page numbers), not counting housekeeping calls.
@@ -248,7 +255,7 @@ export function runRoutes(deps: AppDeps): Router {
   r.post("/:id/replay", async (req, res) => {
     const body = Replay.parse(req.body ?? {});
     const uid = userId(res);
-    const run = await owned(req.params.id!, uid);
+    const run = await owned(req.params.id!, uid, "member");
     if (run.status !== "FAILED" && run.status !== "CANCELLED") throw conflict(`only failed or stopped runs can be replayed (status ${run.status})`);
     if (run.threadId) throw new HttpError(400, "chat threads can't be replayed; send a new message instead");
     const out = await startFrom(uid, run, body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {});

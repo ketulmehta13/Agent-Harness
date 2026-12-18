@@ -9,6 +9,7 @@ import { ThemeToggle } from "../theme-toggle";
 import { CommandMenu } from "./command-menu";
 import { Nav } from "./nav";
 import { UserMenu } from "./user-menu";
+import { WorkspaceSwitcher } from "./workspace-switcher";
 
 export function AppShell({ email, children }: { email: string; children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
@@ -20,6 +21,7 @@ export function AppShell({ email, children }: { email: string; children: React.R
         <Link href="/runs" className="px-1.5 pt-1.5">
           <Logo />
         </Link>
+        <WorkspaceSwitcher />
         <Nav />
       </aside>
       <Sheet open={drawer} onOpenChange={setDrawer}>
@@ -27,6 +29,7 @@ export function AppShell({ email, children }: { email: string; children: React.R
           <SheetTitle className="px-1.5 pt-1.5">
             <Logo />
           </SheetTitle>
+          <WorkspaceSwitcher onNavigate={() => setDrawer(false)} />
           <Nav onNavigate={() => setDrawer(false)} />
         </SheetContent>
       </Sheet>

@@ -4,6 +4,7 @@ import { defaultTools } from "@harness/worker";
 import type { AppDeps } from "../lib/deps.js";
 import { notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { workspaceId } from "../lib/workspace.js";
 
 const TOOL_NAMES = defaultTools.map((t) => t.name);
 
@@ -38,28 +39,29 @@ const PatchAgent = z.object(Fields).partial();
 export function agentRoutes({ db }: AppDeps): Router {
   const r = Router();
 
-  const owned = async (id: string, uid: string) => {
-    const agent = await db.agent.findFirst({ where: { id, userId: uid } });
+  // Agents belong to a workspace: everyone in it sees them; changes need member (app.ts methodPolicy).
+  const owned = async (id: string, ws: string) => {
+    const agent = await db.agent.findFirst({ where: { id, workspaceId: ws } });
     if (!agent) throw notFound("agent");
     return agent;
   };
 
   r.get("/", async (_req, res) => {
-    res.json({ items: await db.agent.findMany({ where: { userId: userId(res) }, orderBy: { createdAt: "desc" } }) });
+    res.json({ items: await db.agent.findMany({ where: { workspaceId: workspaceId(res) }, orderBy: { createdAt: "desc" } }) });
   });
 
   r.get("/:id", async (req, res) => {
-    res.json(await owned(req.params.id!, userId(res)));
+    res.json(await owned(req.params.id!, workspaceId(res)));
   });
 
   r.post("/", async (req, res) => {
     const data = CreateAgent.parse(req.body);
-    res.status(201).json(await db.agent.create({ data: { ...data, userId: userId(res) } }));
+    res.status(201).json(await db.agent.create({ data: { ...data, userId: userId(res), workspaceId: workspaceId(res) } }));
   });
 
   r.patch("/:id", async (req, res) => {
     const patch = PatchAgent.parse(req.body);
-    const agent = await owned(req.params.id!, userId(res));
+    const agent = await owned(req.params.id!, workspaceId(res));
     // Stripped of undefined keys (exactOptionalPropertyTypes): only fields the client sent are written.
     const data = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
     res.json(await db.agent.update({ where: { id: agent.id }, data }));

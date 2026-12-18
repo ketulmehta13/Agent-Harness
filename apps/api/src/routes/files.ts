@@ -7,6 +7,7 @@ import { INPUT_LIMITS, inputFileProblem, safeFileName } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { runAccess } from "../lib/workspace.js";
 
 /** Uploads never attached to a run are dropped after a day. */
 const ORPHAN_MS = 24 * 60 * 60 * 1000;
@@ -38,7 +39,7 @@ export function runFileRoutes({ db }: AppDeps): Router {
   // mergeParams: :id comes from the mount path /runs/:id/files, which Express's types can't see.
   const runIdOf = (req: express.Request) => (req.params as Record<string, string>).id!;
   const ownRun = async (runId: string, uid: string) => {
-    if (!(await db.run.findFirst({ where: { id: runId, userId: uid }, select: { id: true } }))) throw notFound("run");
+    await runAccess(db, uid, runId, "viewer");
   };
 
   r.get("/", async (req, res) => {

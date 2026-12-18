@@ -1,3 +1,4 @@
+import { ensurePersonalWorkspace } from "@harness/db";
 import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../lib/deps.js";
@@ -19,6 +20,7 @@ export function authRoutes({ db, tokens }: AppDeps): Router {
     const { email, password } = Credentials.parse(req.body);
     if (await db.user.findUnique({ where: { email } })) throw conflict("email already registered");
     const user = await db.user.create({ data: { email, passwordHash: await hashPassword(password) } });
+    await ensurePersonalWorkspace(db, user.id);
     res.status(201).json({ token: await tokens.sign(user.id), user: { id: user.id, email: user.email } });
   });
 

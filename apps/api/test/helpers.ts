@@ -2,7 +2,7 @@
 // replaced by in-memory fakes that record calls. Each test gets an empty database.
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
-import { PrismaClient } from "@harness/db";
+import { personalWorkspaceId, PrismaClient } from "@harness/db";
 import type { PendingApproval } from "@harness/worker";
 import { afterAll, beforeAll, beforeEach } from "vitest";
 import { createApp } from "../src/app.js";
@@ -113,6 +113,8 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
   });
   beforeEach(async () => {
     await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry", "Connector", "Artifact", "MemoryFact", "MemoryEvent", "UserSkill" CASCADE`);
+    // Row delete, not TRUNCATE CASCADE: that would also empty Template (built-ins have a nullable workspace FK).
+    await db.workspace.deleteMany({});
     ctx.control = fakeControl();
     ctx.events = fakeBus();
     ctx.telegram = fakeTelegram();
@@ -157,13 +159,14 @@ export async function signUp(ctx: Ctx, email = "a@example.com") {
 }
 
 /** Inserts a Run row as the worker would. */
-export function insertRun(ctx: Ctx, userId: string, over: Partial<{ id: string; status: "RUNNING" | "COMPLETED" | "WAITING_APPROVAL" | "FAILED"; agentId: string; createdAt: Date }> = {}) {
+export function insertRun(ctx: Ctx, userId: string, over: Partial<{ id: string; workspaceId: string; status: "RUNNING" | "COMPLETED" | "WAITING_APPROVAL" | "FAILED"; agentId: string; createdAt: Date }> = {}) {
   const id = over.id ?? `run-${Math.random().toString(36).slice(2)}`;
   return ctx.db.run.create({
     data: {
       id,
       workflowId: `wf-${id}`,
       userId,
+      workspaceId: over.workspaceId ?? personalWorkspaceId(userId),
       source: "api",
       task: "t",
       idempotencyKey: `key-${id}`,

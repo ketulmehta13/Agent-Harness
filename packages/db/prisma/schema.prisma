@@ -60,6 +60,53 @@ model User {
   artifacts    Artifact[]
   skills       UserSkill[]
   llmKeys      LlmKey[]
+  memberships  Membership[]
+}
+
+/// A team space (feature 16). Agents, runs, templates and secrets belong to one. Every user has a personal
+/// workspace with id "ws_<userId>" (created on sign-up, or on first use for older accounts).
+model Workspace {
+  id          String       @id @default(cuid())
+  name        String
+  personal    Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  memberships Membership[]
+  invites     Invite[]
+  agents      Agent[]
+  runs        Run[]
+  templates   Template[]
+}
+
+/// owner > approver > member > viewer. viewer: read only. member: start runs, edit agents.
+/// approver: also answer approvals. owner: also manage members and invites.
+model Membership {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        String
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+/// An invite link. Only the SHA-256 of the token is stored; the link is shown once to the owner who made it.
+/// No email is sent: the owner passes the link on. Accepting needs an account with the invited address.
+model Invite {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  email       String
+  role        String
+  tokenHash   String    @unique
+  invitedById String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId])
 }
 
 /// A user's own LLM API key ("bring your own key"). Only AES-256-GCM ciphertext is stored (see src/crypto.ts),
@@ -84,6 +131,9 @@ model LlmKey {
 model Template {
   /// Readable slug, e.g. "fix-failing-tests".
   id          String   @id
+  /// Null = built-in, shown in every workspace; set = this workspace's own template.
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   title       String
   description String
   category    String
@@ -104,6 +154,9 @@ model Agent {
   id           String   @id @default(cuid())
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The workspace it belongs to (null only for rows written before feature 16 by tests or scripts).
+  workspaceId  String?
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   name         String
   /// Extra instructions appended to the harness system prompt (owner-written, so trusted).
   systemPrompt String   @default("")
@@ -157,6 +210,8 @@ model Run {
   /// Temporal workflow id. Several runs share one when they belong to the same thread.
   workflowId     String
   userId         String
+  workspaceId    String?
+  workspace      Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   agentId        String?
   agent          Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
   /** Started from a task template (its agent settings apply when no agent is picked). */
@@ -194,6 +249,7 @@ model Run {
   checkpoints    Checkpoint[]
 
   @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
   @@index([status])
   @@index([workflowId])
 }

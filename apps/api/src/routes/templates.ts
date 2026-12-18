@@ -3,10 +3,12 @@ import type { PrismaClient } from "@harness/db";
 import { TemplateAgentSchema, TemplateFieldSchema, type TaskTemplate } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { notFound } from "../lib/http.js";
+import { workspaceId } from "../lib/workspace.js";
 
 /** A Template row with its JSON columns checked, so a bad row fails loudly instead of rendering wrong. */
-export async function loadTemplate(db: PrismaClient, id: string): Promise<TaskTemplate | null> {
-  const row = await db.template.findUnique({ where: { id } });
+/** Built-in templates, plus the workspace's own when one is given. */
+export async function loadTemplate(db: PrismaClient, id: string, workspaceId?: string): Promise<TaskTemplate | null> {
+  const row = await db.template.findFirst({ where: { id, OR: [{ workspaceId: null }, ...(workspaceId ? [{ workspaceId }] : [])] } });
   return row ? toTemplate(row) : null;
 }
 
@@ -27,11 +29,11 @@ function toTemplate(row: { id: string; title: string; description: string; categ
 export function templateRoutes({ db }: AppDeps): Router {
   const r = Router();
   r.get("/", async (_req, res) => {
-    const rows = await db.template.findMany({ orderBy: [{ sortOrder: "asc" }, { id: "asc" }] });
+    const rows = await db.template.findMany({ where: { OR: [{ workspaceId: null }, { workspaceId: workspaceId(res) }] }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] });
     res.json({ items: rows.map(toTemplate) });
   });
   r.get("/:id", async (req, res) => {
-    const t = await loadTemplate(db, req.params.id!);
+    const t = await loadTemplate(db, req.params.id!, workspaceId(res));
     if (!t) throw notFound("template");
     res.json(t);
   });

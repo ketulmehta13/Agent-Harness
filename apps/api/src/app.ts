@@ -3,6 +3,8 @@ import type { AppDeps } from "./lib/deps.js";
 import { errorHandler, notFound } from "./lib/http.js";
 import { readiness } from "./lib/health.js";
 import { cors, requireAuth } from "./lib/middleware.js";
+import { methodPolicy, workspaceContext } from "./lib/workspace.js";
+import { inviteRoutes, workspaceRoutes } from "./routes/workspaces.js";
 import { agentRoutes } from "./routes/agents.js";
 import { authRoutes } from "./routes/auth.js";
 import { connectorRoutes } from "./routes/connectors.js";
@@ -36,16 +38,22 @@ export function createApp(deps: AppDeps): Express {
   });
   app.use("/auth", authRoutes(deps));
 
-  const auth = requireAuth(deps.tokens);
+  // Every authenticated route runs in a workspace (feature 16): workspaceContext checks membership of the
+  // active one. Workspace resources then need viewer to read and member to change (methodPolicy); runs
+  // check the role in the run's own workspace per route (approvals need approver). Personal resources
+  // (profile, keys, memory, inbox, connectors, usage) stay scoped to the signed-in user.
+  const auth = [requireAuth(deps.tokens), workspaceContext(deps.db)];
   app.use("/me", auth, meRoutes(deps));
-  app.use("/agents", auth, agentRoutes(deps));
-  app.use("/files", auth, fileRoutes(deps));
+  app.use("/workspaces", auth, workspaceRoutes(deps));
+  app.use("/invites", auth, inviteRoutes(deps));
+  app.use("/agents", auth, methodPolicy, agentRoutes(deps));
+  app.use("/files", auth, methodPolicy, fileRoutes(deps));
   app.use("/runs/:id/files", auth, runFileRoutes(deps));
   app.use("/runs", auth, runRoutes(deps));
-  app.use("/schedules", auth, scheduleRoutes(deps));
+  app.use("/schedules", auth, methodPolicy, scheduleRoutes(deps));
   app.use("/messages", auth, messageRoutes(deps));
   app.use("/usage", auth, usageRoutes(deps));
-  app.use("/templates", auth, templateRoutes(deps));
+  app.use("/templates", auth, methodPolicy, templateRoutes(deps));
   app.use("/connectors", auth, connectorRoutes(deps));
   app.use("/memory", auth, memoryRoutes(deps));
 

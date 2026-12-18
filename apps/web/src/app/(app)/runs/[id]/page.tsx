@@ -24,6 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { keys, useRun, useRunActions } from "@/hooks/queries";
 import { useRunStream, type StreamState } from "@/hooks/use-run-stream";
 import { ApiError } from "@/lib/api";
+import { roleAtLeast } from "@harness/shared/workspace";
 import { foldLive, isActive, type Live } from "@/lib/run-live";
 import { terminalText } from "@/lib/terminal";
 import { fromSteps, withLive } from "@/lib/timeline";
@@ -104,8 +105,12 @@ export default function RunPage() {
 
   const active = isActive(status);
   // Threads are conversations of many turns: fork and replay are for one-off runs.
-  const canFork = !data.threadId && agentSteps.length > 0;
-  const canReplay = !data.threadId && (status === "FAILED" || status === "CANCELLED");
+  // What the caller may do here: their role in the run's workspace (feature 16). Older APIs send none: allow.
+  const role = data.yourRole ?? "owner";
+  const canChange = roleAtLeast(role, "member");
+  const canApprove = roleAtLeast(role, "approver");
+  const canFork = canChange && !data.threadId && agentSteps.length > 0;
+  const canReplay = canChange && !data.threadId && (status === "FAILED" || status === "CANCELLED");
   const replay = () =>
     actions.replay.mutate(undefined, {
       onSuccess: (r) => {
@@ -140,7 +145,7 @@ export default function RunPage() {
         maxSteps={data.agent?.maxSteps ?? DEFAULT_MAX_STEPS}
         source={data.source}
         stream={active ? stream : "closed"}
-        canCancel={active}
+        canCancel={active && canChange}
         cancelling={actions.cancel.isPending}
         onCancel={() => actions.cancel.mutate(undefined, { onSuccess: () => toast("Cancelling…"), onError: (err) => toast.error(err.message) })}
         forkOf={data.forkOfRunId ? { runId: data.forkOfRunId, step: data.forkAtStep ?? null } : undefined}
@@ -169,7 +174,12 @@ export default function RunPage() {
         at={forkAt}
         onClose={() => setForkAt(null)}
       />
-      {approval && <ApprovalBanner action={approval.action} busy={actions.decide.isPending} onDecide={decide} />}
+      {approval && canApprove && <ApprovalBanner action={approval.action} busy={actions.decide.isPending} onDecide={decide} />}
+      {approval && !canApprove && (
+        <p className="surface mb-4 p-3 text-sm text-muted-foreground" role="status">
+          Waiting for an approver: {approval.action}
+        </p>
+      )}
       {data.error && status === "FAILED" && <p className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-danger">{data.error}</p>}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -206,7 +216,7 @@ export default function RunPage() {
       </div>
 
       {/* Only while the run can still take a message; a finished run gets the space back. */}
-      {active && (
+      {active && canChange && (
         <div className="fixed inset-x-0 bottom-0 z-20 px-3 pb-3 sm:px-6 md:left-56">
           <div className="mx-auto max-w-3xl">
             <ChatInput

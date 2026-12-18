@@ -12,3 +12,4 @@ export * from "./artifacts.js";
 export * from "./skills.js";
 export * from "./crypto.js";
 export * from "./llm-keys.js";
+export * from "./workspaces.js";

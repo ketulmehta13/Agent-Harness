@@ -1,6 +1,6 @@
 import { ApplicationFailure, log } from "@temporalio/activity";
 import { listServerTools, mcpToolName } from "@harness/mcp";
-import { budgetMessage, budgetStatus, Prisma, prisma } from "@harness/db";
+import { budgetMessage, budgetStatus, ensurePersonalWorkspace, Prisma, prisma, roleIn } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import { TemplateAgentSchema, type Msg, type RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
@@ -98,12 +98,34 @@ export type StartRunInput = {
  * Creates (or, on retry/duplicate, finds) the Run row. Keyed on idempotencyKey, so it's safe to run twice.
  * Returns the run's config: env settings plus the run's agent, if it has one.
  */
+/**
+ * Where a run lives (feature 16): a helper in its parent's workspace; otherwise the request's (checked
+ * again here: the starter must still be a member who may start runs), else the user's personal one.
+ * Script runs whose user has no account row get none.
+ */
+async function runWorkspace(input: StartRunInput): Promise<string | null> {
+  const { req } = input;
+  if (input.parentRunId) {
+    return (await prisma.run.findUnique({ where: { id: input.parentRunId }, select: { workspaceId: true } }))?.workspaceId ?? null;
+  }
+  if (req.workspaceId) {
+    const role = await roleIn(prisma, req.userId, req.workspaceId);
+    if (role !== "member" && role !== "approver" && role !== "owner") {
+      throw ApplicationFailure.nonRetryable("not allowed to start runs in this workspace", "WorkspaceForbidden");
+    }
+    return req.workspaceId;
+  }
+  if (!(await prisma.user.findUnique({ where: { id: req.userId }, select: { id: true } }))) return null;
+  return ensurePersonalWorkspace(prisma, req.userId);
+}
+
 export async function startRun(input: StartRunInput): Promise<RunConfig> {
   const { runId, workflowId, req } = input;
+  const workspaceId = await runWorkspace(input);
   let agent: AgentSettings | null = null;
   if (req.agentId) {
-    // Scoped to the run's user: a request can't borrow someone else's agent.
-    agent = await prisma.agent.findFirst({ where: { id: req.agentId, userId: req.userId } });
+    // Scoped to the run's workspace (or, for older rows, its user): a request can't borrow another team's agent.
+    agent = await prisma.agent.findFirst({ where: { id: req.agentId, OR: [...(workspaceId ? [{ workspaceId }] : []), { userId: req.userId, workspaceId: null }] } });
     if (!agent) throw ApplicationFailure.nonRetryable(`agent ${req.agentId} not found`, "AgentNotFound");
   } else if (req.templateId) {
     // A template run without a picked agent uses the template's own settings (tools, limits, allowlist).
@@ -114,7 +136,7 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
   // Fork / replay: only from the user's own run. Read before the row exists, so a bad id fails cleanly.
   let fork: ForkStart | undefined;
   if (req.fork) {
-    const src = await prisma.run.findFirst({ where: { id: req.fork.runId, userId: req.userId }, select: { id: true } });
+    const src = await prisma.run.findFirst({ where: { id: req.fork.runId, OR: [...(workspaceId ? [{ workspaceId }] : []), { userId: req.userId }] }, select: { id: true } });
     if (!src) throw ApplicationFailure.nonRetryable(`run ${req.fork.runId} not found`, "ForkSourceNotFound");
     if (req.fork.beforeIndex !== undefined) fork = await forkStart(src.id, req.fork.beforeIndex);
   }
@@ -124,6 +146,7 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
       id: runId,
       workflowId,
       userId: req.userId,
+      ...(workspaceId ? { workspaceId } : {}),
       source: req.source,
       task: req.task,
       idempotencyKey: req.idempotencyKey,

@@ -6,6 +6,8 @@ export type RunSource = "chat" | "cron" | "webhook" | "api";
 export type RunRequest = {
   source: RunSource;
   userId: string;
+  /** Workspace the run belongs to (feature 16). Absent = the user's personal workspace. */
+  workspaceId?: string;
   task: string;
   context?: unknown;
   idempotencyKey: string;
@@ -28,6 +30,7 @@ export type RunRequest = {
 export const RunRequestSchema = z.object({
   source: z.enum(["chat", "cron", "webhook", "api"]),
   userId: z.string().min(1),
+  workspaceId: z.string().min(1).optional(),
   task: z.string().min(1),
   context: z.unknown().optional(),
   idempotencyKey: z.string().min(1),
@@ -47,6 +50,7 @@ export function parseRunRequest(input: unknown): RunRequest {
     userId: r.userId,
     task: r.task,
     idempotencyKey: r.idempotencyKey,
+    ...(r.workspaceId !== undefined ? { workspaceId: r.workspaceId } : {}),
     ...(r.context !== undefined ? { context: r.context } : {}),
     ...(r.threadId !== undefined ? { threadId: r.threadId } : {}),
     ...(r.agentId !== undefined ? { agentId: r.agentId } : {}),

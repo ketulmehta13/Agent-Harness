@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAgents, useRuns } from "@/hooks/queries";
+import { useActiveWorkspace } from "@/hooks/workspaces";
 import { formatCost, timeAgo } from "@/lib/format";
 
 const STATUSES: RunStatus[] = ["RUNNING", "WAITING_APPROVAL", "TAKEN_OVER", "IDLE", "COMPLETED", "FAILED", "CANCELLED"];
@@ -32,6 +33,8 @@ function Runs() {
   const [status, setStatus] = useState(ALL);
   const [agentId, setAgentId] = useState(ALL);
   const [newOpen, setNewOpen] = useState(params.get("new") === "1");
+  // Viewers can read runs but not start them (feature 16); the API refuses anyway.
+  const canStart = useActiveWorkspace().can("member");
   const agents = useAgents();
   const runs = useRuns({ ...(status !== ALL ? { status } : {}), ...(agentId !== ALL ? { agentId } : {}) });
   const agentName = (id: string | null) => (id ? (agents.data?.find((a) => a.id === id)?.name ?? "—") : "Default");
@@ -39,7 +42,7 @@ function Runs() {
 
   return (
     <>
-      <PageHeader title="Runs" description="Every agent run, live and past." actions={<NewRunDialog open={newOpen} onOpenChange={setNewOpen} />} />
+      <PageHeader title="Runs" description="Every agent run, live and past." actions={canStart ? <NewRunDialog open={newOpen} onOpenChange={setNewOpen} /> : <span className="text-xs text-muted-foreground">View only: ask an owner for the member role to start runs</span>} />
       <UsageCard />
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex">
         <Select value={status} onValueChange={setStatus}>

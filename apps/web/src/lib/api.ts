@@ -1,3 +1,5 @@
+import type { Role } from "@harness/shared/workspace";
+import { getWorkspaceId, setWorkspaceId } from "./workspace-store";
 // Typed client for the control-plane API (apps/api). The JWT goes in the Authorization header;
 // only the SSE stream takes it as ?access_token=, because EventSource can't set headers.
 import type { RunStatus } from "@harness/shared";
@@ -52,7 +54,13 @@ export type RunDetail = Run & {
   agent: { id: string; name: string; model: string | null; maxSteps: number } | null;
   /** Sandbox snapshots taken before risky steps (Step row indexes): where a fork restores files from. */
   checkpoints?: { stepIndex: number; createdAt: string }[];
+  /** The caller's role in the run's workspace: the page hides what they can't do. */
+  yourRole?: Role;
 };
+export type Workspace = { id: string; name: string; personal: boolean; role: Role; members: number };
+export type Member = { userId: string; email: string; role: Role; joinedAt: string };
+export type Invite = { id: string; email: string; role: Role; expiresAt: string; createdAt: string };
+export type InvitePreview = { workspace: { id: string; name: string }; email: string; role: Role; expired: boolean; accepted: boolean };
 export type Agent = {
   id: string;
   name: string;
@@ -130,6 +138,12 @@ export class ApiError extends Error {
 }
 
 /** fetch + JSON + the bearer token. A 401 on an authenticated call ends the session. */
+const NOT_MEMBER = "you are not a member of this workspace";
+const workspaceHeader = (): Record<string, string> => {
+  const id = getWorkspaceId();
+  return id ? { "X-Workspace-Id": id } : {};
+};
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
   const token = init.auth === false ? null : getToken();
   const res = await fetch(`${API_URL}${path}`, {
@@ -137,6 +151,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     headers: {
       ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...workspaceHeader(),
     },
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
@@ -144,6 +159,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401 && init.auth !== false) clearSession();
+    // Removed from the active workspace (or a stale id): fall back to the personal one.
+    if (res.status === 403 && errorMessage(data) === NOT_MEMBER) setWorkspaceId(null);
     throw new ApiError(res.status, errorMessage(data) ?? `Request failed (${res.status})`);
   }
   return data as T;
@@ -162,7 +179,7 @@ function errorMessage(data: unknown): string | undefined {
 export async function uploadFile(file: File): Promise<UploadedFile> {
   const res = await fetch(`${API_URL}/files?name=${encodeURIComponent(file.name)}`, {
     method: "POST",
-    headers: { "Content-Type": "application/octet-stream", Authorization: `Bearer ${getToken() ?? ""}` },
+    headers: { "Content-Type": "application/octet-stream", Authorization: `Bearer ${getToken() ?? ""}`, ...workspaceHeader() },
     body: file,
   });
   const data: unknown = await res.json().catch(() => null);

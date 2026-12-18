@@ -5,6 +5,8 @@ import { issueTask, matchGithubSecret } from "../lib/github.js";
 import { HttpError } from "../lib/http.js";
 import { linkCodeExpired, parseTelegramUpdate, telegramSecretMatches, type TelegramApi, type TelegramUpdate } from "../lib/telegram.js";
 import { answerApproval } from "../services/approvals.js";
+import { roleForRun } from "../lib/workspace.js";
+import { roleAtLeast } from "@harness/shared/workspace";
 
 /** Mounted before express.json(): the signature is over the raw bytes, so this route parses them itself. */
 export function webhookRoutes(deps: AppDeps): Router {
@@ -66,16 +68,17 @@ async function handleTelegram(deps: AppDeps, tg: TelegramApi, u: TelegramUpdate)
     return;
   }
 
-  // The button press counts only from the chat linked to the run's owner: the callback data alone
-  // (an approval id) is not proof of anything.
+  // The button press counts only from a linked chat whose user is an approver (or owner) in the run's
+  // workspace: the callback data alone (an approval id) is not proof of anything.
   const approval = await db.approval.findUnique({ where: { id: u.approvalId }, include: { run: true } });
-  const owner = approval ? await db.user.findUnique({ where: { id: approval.run.userId }, select: { telegramChatId: true } }) : null;
-  if (!approval || !owner || owner.telegramChatId !== u.chatId) {
+  const chatUser = approval ? await db.user.findFirst({ where: { telegramChatId: u.chatId }, select: { id: true } }) : null;
+  const role = approval && chatUser ? await roleForRun(db, chatUser.id, approval.run) : null;
+  if (!approval || !chatUser || !roleAtLeast(role, "approver")) {
     await tg.answerCallback(u.callbackId, "This chat can't answer that approval.");
     return;
   }
   try {
-    await answerApproval(deps, approval.run, approval.id, u.approved, { userId: approval.run.userId, via: "telegram" });
+    await answerApproval(deps, approval.run, approval.id, u.approved, { userId: chatUser.id, via: "telegram" });
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
     await tg.answerCallback(u.callbackId, `Not applied: ${err.message}.`);

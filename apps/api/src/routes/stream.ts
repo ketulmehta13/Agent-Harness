@@ -1,8 +1,8 @@
 import type { RequestHandler } from "express";
 import { runChannel, type RunStatus } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
-import { notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { runAccess } from "../lib/workspace.js";
 import { failIfLost } from "../services/reconcile.js";
 
 const TERMINAL: RunStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];
@@ -24,8 +24,7 @@ const isTerminalEvent = (data: string) => {
  */
 export function streamRun({ db, events, control }: AppDeps): RequestHandler {
   return async (req, res) => {
-    const run = await db.run.findFirst({ where: { id: String(req.params.id), userId: userId(res) } });
-    if (!run) throw notFound("run");
+    const { run } = await runAccess(db, userId(res), String(req.params.id), "viewer");
     // A lost workflow will never publish again: mark it so the status read below ends the stream.
     await failIfLost(db, control, run);
 

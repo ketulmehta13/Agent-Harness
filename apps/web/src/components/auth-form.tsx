@@ -25,7 +25,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     try {
       const r = await api<AuthResult>(`/auth/${mode}`, { method: "POST", body: { email, password }, auth: false });
       setSession({ token: r.token, email: r.user.email });
-      router.replace("/runs");
+      // Back to where a signed-out visit started; same-origin paths only (no "//evil.example").
+      const next = window.sessionStorage.getItem("harness.next");
+      window.sessionStorage.removeItem("harness.next");
+      router.replace(next && next.startsWith("/") && !next.startsWith("//") ? next : "/runs");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setBusy(false);

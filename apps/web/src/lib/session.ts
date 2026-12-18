@@ -34,6 +34,7 @@ export function setSession(s: Session) {
 export function clearSession() {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(KEY);
+  window.localStorage.removeItem("harness.workspace");
   listeners.forEach((l) => l());
 }
 

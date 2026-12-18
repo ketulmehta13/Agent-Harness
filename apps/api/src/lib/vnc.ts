@@ -5,7 +5,9 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex, Readable, Writable } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { PrismaClient } from "@harness/db";
+import { roleAtLeast } from "@harness/shared/workspace";
 import type { TokenSigner } from "./jwt.js";
+import { roleForRun } from "./workspace.js";
 
 /** How the proxy reaches a sandbox's VNC server; tests pass a fake. */
 export type VncOpener = {
@@ -49,8 +51,11 @@ async function authorize(req: IncomingMessage, runId: string, deps: Deps): Promi
     ?.slice(AUTH_PREFIX.length);
   const userId = token ? await deps.tokens.verify(token) : null;
   if (!userId) return { status: 401, error: "missing or invalid token" };
-  const run = await deps.db.run.findFirst({ where: { id: runId, userId }, select: { id: true, desktop: true, status: true } });
-  if (!run) return { status: 404, error: "run not found" };
+  const run = await deps.db.run.findUnique({ where: { id: runId }, select: { id: true, desktop: true, status: true, userId: true, workspaceId: true } });
+  const role = run ? await roleForRun(deps.db, userId, run) : null;
+  if (!run || !role) return { status: 404, error: "run not found" };
+  // The socket carries mouse and keyboard too, so it needs member (viewers are read-only).
+  if (!roleAtLeast(role, "member")) return { status: 403, error: "the live desktop needs the member role" };
   if (!run.desktop) return { status: 409, error: "this run has no desktop" };
   if (!LIVE.has(run.status)) return { status: 409, error: `run is ${run.status.toLowerCase()}` };
   // Local Docker names the sandbox after the run; the label check makes sure it really is a desktop.

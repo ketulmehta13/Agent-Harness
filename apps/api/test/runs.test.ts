@@ -12,7 +12,7 @@ describe("POST /runs", () => {
     const r = await call(ctx, "POST", "/runs", { token, body: { task: "count to 3", idempotencyKey: "k1" } });
     expect(r).toMatchObject({ status: 202, body: { runId: "temporal-run-1", workflowId: `run-${userId}:k1` } });
     const [req, opts] = startCalls(ctx)[0]!;
-    expect(req).toEqual({ source: "api", userId, task: "count to 3", idempotencyKey: `${userId}:k1` });
+    expect(req).toEqual({ source: "api", userId, workspaceId: `ws_${userId}`, task: "count to 3", idempotencyKey: `${userId}:k1` });
     expect(opts).toEqual({ workflowId: `run-${userId}:k1`, thread: false });
   });
 
