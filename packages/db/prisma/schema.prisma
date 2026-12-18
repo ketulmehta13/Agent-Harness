@@ -444,3 +444,29 @@ model Notification {
 
   @@index([userId, createdAt])
 }
+
+/// Audit log (feature 18): who did what, when, in which workspace. Append-only: a database trigger refuses
+/// changes to existing rows. No foreign keys on purpose, so the history outlives the runs, users and
+/// workspaces it names; actorEmail is a snapshot for the same reason. meta never holds secret values.
+model AuditEvent {
+  id          String   @id @default(cuid())
+  workspaceId String?
+  /// User id; null when the harness itself acted (an approval timing out, a schedule firing).
+  actorId     String?
+  actorEmail  String?
+  /// user | system
+  actorType   String
+  /// e.g. run.start, approval.decide, secret.use, member.role (see @harness/shared/audit)
+  action      String
+  targetType  String?
+  targetId    String?
+  runId       String?
+  meta        Json?
+  /// Set for events a Temporal retry could write twice (worker side): the second insert is skipped.
+  dedupeKey   String?  @unique
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, action, createdAt])
+  @@index([runId])
+}

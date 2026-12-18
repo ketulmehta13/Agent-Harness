@@ -14,3 +14,4 @@ export * from "./crypto.js";
 export * from "./llm-keys.js";
 export * from "./workspaces.js";
 export * from "./secrets.js";
+export * from "./audit.js";

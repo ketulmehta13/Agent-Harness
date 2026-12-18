@@ -9,9 +9,12 @@ import { userId } from "../lib/middleware.js";
 import { need, runAccess, workspaceId } from "../lib/workspace.js";
 import type { Role } from "@harness/shared/workspace";
 import { answerApproval } from "../services/approvals.js";
+import { audit } from "../lib/audit.js";
 import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
 import { loadTemplate } from "./templates.js";
+
+const newRunId = (body: unknown) => (body as { runId?: string } | null)?.runId ?? null;
 
 // Keys and thread ids become part of Temporal workflow ids: keep them short and plain.
 const Key = z.string().trim().min(1).max(200).regex(/^[\w.:-]+$/, "letters, digits and . _ : - only");
@@ -224,6 +227,7 @@ export function runRoutes(deps: AppDeps): Router {
       const run = await active(req.params.id!, userId(res));
       if (!run.desktop) throw conflict("this run has no desktop to take over");
       await (action === "takeover" ? control.takeOver : control.handBack)(run.workflowId, run.id);
+      await audit(db, res, { action: `run.${action}`, workspaceId: run.workspaceId, runId: run.id, targetType: "run", targetId: run.id });
       res.status(202).json({ ok: true });
     });
   }
@@ -248,6 +252,7 @@ export function runRoutes(deps: AppDeps): Router {
       ...(body.task ? { task: body.task } : {}),
       ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
     });
+    await audit(db, res, { action: "run.fork", workspaceId: run.workspaceId, runId: run.id, targetType: "run", targetId: run.id, meta: { fromStep: body.fromStep, newRunId: newRunId(out.body) } });
     res.status(out.status).json(out.body);
   });
 
@@ -259,12 +264,14 @@ export function runRoutes(deps: AppDeps): Router {
     if (run.status !== "FAILED" && run.status !== "CANCELLED") throw conflict(`only failed or stopped runs can be replayed (status ${run.status})`);
     if (run.threadId) throw new HttpError(400, "chat threads can't be replayed; send a new message instead");
     const out = await startFrom(uid, run, body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {});
+    await audit(db, res, { action: "run.replay", workspaceId: run.workspaceId, runId: run.id, targetType: "run", targetId: run.id, meta: { newRunId: newRunId(out.body) } });
     res.status(out.status).json(out.body);
   });
 
   r.post("/:id/cancel", async (req, res) => {
     const run = await active(req.params.id!, userId(res));
     await control.stop(run.workflowId, run.id);
+    await audit(db, res, { action: "run.cancel", workspaceId: run.workspaceId, runId: run.id, targetType: "run", targetId: run.id });
     res.status(202).json({ ok: true });
   });
 

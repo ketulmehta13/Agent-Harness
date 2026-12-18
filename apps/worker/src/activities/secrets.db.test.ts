@@ -104,6 +104,11 @@ describe("workspace secrets in tool calls", () => {
     expect(JSON.stringify(rows)).not.toContain(VALUE);
     expect(published.join("\n")).not.toContain(VALUE);
     expect(logged.join("\n")).not.toContain(VALUE);
+    // Secret access is audited (feature 18): which names, for which run and tool; never the value.
+    const used = await prisma.auditEvent.findMany({ where: { action: "secret.use", runId } });
+    expect(used).toHaveLength(1);
+    expect(used[0]).toMatchObject({ workspaceId: ws, actorType: "system", meta: { names: ["API_TOKEN"], tool: "bash_with_secrets", owner: userId } });
+    expect(JSON.stringify(used)).not.toContain(VALUE);
   });
 
   it("gives the next ordinary bash call no secrets and keeps its live output", async () => {
@@ -117,6 +122,8 @@ describe("workspace secrets in tool calls", () => {
     const out = await call("bash_with_secrets", { command: "echo $OTHER_TOKEN", secrets: ["API_TOKEN", "OTHER_TOKEN"] });
     expect(out.isError).toBe(true);
     expect(out.output).toMatch(/not set in this workspace: OTHER_TOKEN/);
+    const refused = await prisma.auditEvent.findFirst({ where: { action: "secret.use", runId, dedupeKey: `secret.use:${runId}:${index - 1}` } });
+    expect(refused?.meta).toMatchObject({ refused: true, missing: ["OTHER_TOKEN"] });
     expect(out.output).not.toContain("their-token-value");
     expect(out.output).not.toContain(VALUE);
     expect(execs).toHaveLength(0);

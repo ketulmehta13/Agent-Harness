@@ -1,6 +1,6 @@
 import { ApplicationFailure, log } from "@temporalio/activity";
 import { listServerTools, mcpToolName } from "@harness/mcp";
-import { budgetMessage, budgetStatus, ensurePersonalWorkspace, Prisma, prisma, roleIn } from "@harness/db";
+import { budgetMessage, budgetStatus, ensurePersonalWorkspace, Prisma, prisma, recordAudit, roleIn } from "@harness/db";
 import type { Usage } from "@harness/llm";
 import { TemplateAgentSchema, type Msg, type RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
@@ -160,6 +160,27 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
       ...(fork ? { forkAtStep: fork.step + 1 } : {}),
     },
     update: { status: "RUNNING" },
+  });
+  // Audit (feature 18), once per run however often this activity retries. A person started it when it came
+  // from the dashboard or API; cron, webhooks and helper runs are the harness acting for the owner.
+  const byPerson = (req.source === "api" || req.source === "chat") && !input.parentRunId;
+  await recordAudit(prisma, {
+    action: "run.start",
+    workspaceId,
+    actorId: byPerson ? req.userId : null,
+    runId,
+    targetType: "run",
+    targetId: runId,
+    dedupeKey: `run.start:${runId}`,
+    meta: {
+      source: req.source,
+      owner: req.userId,
+      task: req.task.slice(0, 200),
+      ...(req.agentId ? { agentId: req.agentId } : {}),
+      ...(req.templateId ? { templateId: req.templateId } : {}),
+      ...(req.fork ? { forkOf: req.fork.runId } : {}),
+      ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+    },
   });
   if (fork) await copySteps(fork.fromRunId, runId, fork.index);
   if (req.fileIds?.length) {

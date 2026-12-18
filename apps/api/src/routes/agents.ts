@@ -5,6 +5,7 @@ import type { AppDeps } from "../lib/deps.js";
 import { notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
 import { workspaceId } from "../lib/workspace.js";
+import { audit } from "../lib/audit.js";
 
 const TOOL_NAMES = defaultTools.map((t) => t.name);
 
@@ -56,7 +57,9 @@ export function agentRoutes({ db }: AppDeps): Router {
 
   r.post("/", async (req, res) => {
     const data = CreateAgent.parse(req.body);
-    res.status(201).json(await db.agent.create({ data: { ...data, userId: userId(res), workspaceId: workspaceId(res) } }));
+    const agent = await db.agent.create({ data: { ...data, userId: userId(res), workspaceId: workspaceId(res) } });
+    await audit(db, res, { action: "agent.create", targetType: "agent", targetId: agent.id, meta: { name: agent.name } });
+    res.status(201).json(agent);
   });
 
   r.patch("/:id", async (req, res) => {
@@ -64,7 +67,9 @@ export function agentRoutes({ db }: AppDeps): Router {
     const agent = await owned(req.params.id!, workspaceId(res));
     // Stripped of undefined keys (exactOptionalPropertyTypes): only fields the client sent are written.
     const data = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    res.json(await db.agent.update({ where: { id: agent.id }, data }));
+    const updated = await db.agent.update({ where: { id: agent.id }, data });
+    await audit(db, res, { action: "agent.update", targetType: "agent", targetId: agent.id, meta: { name: updated.name, fields: Object.keys(data) } });
+    res.json(updated);
   });
 
   return r;

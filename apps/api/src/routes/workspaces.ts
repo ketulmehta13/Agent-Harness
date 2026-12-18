@@ -11,10 +11,13 @@ import { z } from "zod";
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { audit } from "../lib/audit.js";
 
 const Name = z.object({ name: z.string().trim().min(1).max(80) });
 const RoleBody = z.object({ role: z.enum(ROLES) });
 const NewInvite = z.object({ email: z.email().max(254).transform((e) => e.toLowerCase()), role: z.enum(ROLES) });
+
+const emailOf = async (db: PrismaClient, id: string) => (await db.user.findUnique({ where: { id }, select: { email: true } }))?.email ?? null;
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -52,6 +55,7 @@ export function workspaceRoutes({ db, config }: AppDeps): Router {
   r.post("/", async (req, res) => {
     const { name } = Name.parse(req.body);
     const ws = await db.workspace.create({ data: { name, memberships: { create: { userId: userId(res), role: "owner" } } } });
+    await audit(db, res, { action: "workspace.create", workspaceId: ws.id, targetType: "workspace", targetId: ws.id, meta: { name } });
     res.status(201).json({ id: ws.id, name: ws.name, personal: false, role: "owner", members: 1 });
   });
 
@@ -59,6 +63,7 @@ export function workspaceRoutes({ db, config }: AppDeps): Router {
     const { name } = Name.parse(req.body);
     await requireRole(db, userId(res), req.params.id!, "owner");
     const ws = await db.workspace.update({ where: { id: req.params.id! }, data: { name } });
+    await audit(db, res, { action: "workspace.rename", workspaceId: ws.id, targetType: "workspace", targetId: ws.id, meta: { name } });
     res.json({ id: ws.id, name: ws.name });
   });
 
@@ -81,6 +86,7 @@ export function workspaceRoutes({ db, config }: AppDeps): Router {
     if (!current) throw notFound("member");
     if (current === "owner" && role !== "owner") await assertOtherOwner(db, id, target);
     await db.membership.update({ where: { workspaceId_userId: { workspaceId: id, userId: target } }, data: { role } });
+    await audit(db, res, { action: "member.role", workspaceId: id, targetType: "user", targetId: target, meta: { from: current, to: role, email: await emailOf(db, target) } });
     res.json({ userId: target, role });
   });
 
@@ -94,6 +100,7 @@ export function workspaceRoutes({ db, config }: AppDeps): Router {
     if (!current) throw notFound("member");
     if (current === "owner") await assertOtherOwner(db, id, target);
     await db.membership.delete({ where: { workspaceId_userId: { workspaceId: id, userId: target } } });
+    await audit(db, res, { action: target === uid ? "member.leave" : "member.remove", workspaceId: id, targetType: "user", targetId: target, meta: { role: current, email: await emailOf(db, target) } });
     res.json({ ok: true });
   });
 
@@ -121,6 +128,7 @@ export function workspaceRoutes({ db, config }: AppDeps): Router {
       data: { workspaceId: id, email, role, tokenHash: hashToken(token), invitedById: uid, expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000) },
       select: { id: true, email: true, role: true, expiresAt: true, createdAt: true },
     });
+    await audit(db, res, { action: "invite.create", workspaceId: id, targetType: "invite", targetId: invite.id, meta: { email, role } });
     // The only time the token is returned: the owner copies the link and sends it themselves.
     res.status(201).json({ invite, url: `${config.webOrigin}/invite/${token}` });
   });
@@ -129,6 +137,7 @@ export function workspaceRoutes({ db, config }: AppDeps): Router {
     await requireRole(db, userId(res), req.params.id!, "owner");
     const { count } = await db.invite.deleteMany({ where: { id: req.params.inviteId!, workspaceId: req.params.id! } });
     if (!count) throw notFound("invite");
+    await audit(db, res, { action: "invite.revoke", workspaceId: req.params.id!, targetType: "invite", targetId: req.params.inviteId! });
     res.json({ ok: true });
   });
 
@@ -174,6 +183,7 @@ export function inviteRoutes({ db }: AppDeps): Router {
       }),
       db.invite.update({ where: { id: i.id }, data: { acceptedAt: new Date() } }),
     ]);
+    await audit(db, res, { action: "invite.accept", workspaceId: i.workspaceId, targetType: "invite", targetId: i.id, meta: { role, previousRole: current } });
     res.json({ workspace: i.workspace, role: current && roleAtLeast(current, role) ? current : role });
   });
 

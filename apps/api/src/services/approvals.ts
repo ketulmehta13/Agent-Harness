@@ -1,4 +1,4 @@
-import type { PrismaClient, Run } from "@harness/db";
+import { recordAudit, type PrismaClient, type Run } from "@harness/db";
 import { conflict, notFound } from "../lib/http.js";
 import type { RunControl } from "./control.js";
 import { failIfLost } from "./reconcile.js";
@@ -28,7 +28,20 @@ export async function answerApproval(
   // that's this approval: a stale click (old page, old Telegram message) must not approve a different call.
   const pending = await control.pendingApproval(run.workflowId, run.id);
   if (pending?.approvalId !== approval.id) throw conflict("the run is not waiting on this approval");
-  await control.answerApproval(run.workflowId, run.id, approved);
-  // Who and how; the worker writes status and decidedAt when the workflow applies the signal.
-  await db.approval.update({ where: { id: approval.id }, data: { decidedBy: by.userId, decidedVia: by.via } });
+  // Who and how, plus the audit row, in one transaction BEFORE the signal: if the answer can't be recorded,
+  // it isn't sent (every approval traceable to a user). The worker writes status and decidedAt when the
+  // workflow applies the signal, and adds an approval.resolve row.
+  const entry = { workspaceId: run.workspaceId, actorId: by.userId, runId: run.id, targetType: "approval", targetId: approval.id };
+  await db.$transaction(async (tx) => {
+    await tx.approval.update({ where: { id: approval.id }, data: { decidedBy: by.userId, decidedVia: by.via } });
+    await recordAudit(tx, { ...entry, action: "approval.decide", meta: { approved, via: by.via, tool: approval.tool, stepIndex: approval.stepIndex } });
+  });
+  try {
+    await control.answerApproval(run.workflowId, run.id, approved);
+  } catch (err) {
+    // The decision never reached the run: say so in the log (append-only, so a new row), clear "who answered".
+    await db.approval.update({ where: { id: approval.id }, data: { decidedBy: null, decidedVia: null } }).catch(() => {});
+    await recordAudit(db, { ...entry, action: "approval.undelivered", meta: { approved, via: by.via } }).catch(() => {});
+    throw err;
+  }
 }

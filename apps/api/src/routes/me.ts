@@ -5,6 +5,7 @@ import type { AppDeps } from "../lib/deps.js";
 import { HttpError, notFound } from "../lib/http.js";
 import { LINK_TTL_MS, newLinkCode } from "../lib/telegram.js";
 import { userId } from "../lib/middleware.js";
+import { audit } from "../lib/audit.js";
 
 /** GET /me: the signed-in user and which integrations are configured (never the keys themselves). */
 export function meRoutes({ db, config }: AppDeps): Router {
@@ -28,6 +29,7 @@ export function meRoutes({ db, config }: AppDeps): Router {
   r.put("/notifications", async (req, res) => {
     const { email } = z.object({ email: z.boolean() }).parse(req.body);
     await db.user.update({ where: { id: userId(res) }, data: { notifyEmail: email } });
+    await audit(db, res, { action: "notifications.update", workspaceId: "personal", meta: { email } });
     res.json({ ok: true });
   });
 
@@ -36,6 +38,7 @@ export function meRoutes({ db, config }: AppDeps): Router {
     if (!config.telegram) throw new HttpError(503, "Telegram is not configured on this server (TELEGRAM_BOT_TOKEN)");
     const code = newLinkCode();
     await db.user.update({ where: { id: userId(res) }, data: { telegramLinkCode: code } });
+    await audit(db, res, { action: "telegram.link", workspaceId: "personal" });
     const bot = config.telegram.botUsername;
     res.json({
       code,
@@ -66,18 +69,23 @@ export function meRoutes({ db, config }: AppDeps): Router {
     requireVault();
     const provider = Provider.parse(req.params.provider);
     const { key } = SetKey.parse(req.body);
-    res.json({ key: await saveLlmKey(db, userId(res), provider, key) });
+    const saved = await saveLlmKey(db, userId(res), provider, key);
+    // Provider and last 4 only, as everywhere else the key shows up.
+    await audit(db, res, { action: "llm_key.set", workspaceId: "personal", targetType: "llm_key", targetId: provider, meta: { last4: saved.last4 } });
+    res.json({ key: saved });
   });
 
   r.delete("/llm-keys/:provider", async (req, res) => {
     const provider = Provider.parse(req.params.provider);
     const { count } = await db.llmKey.deleteMany({ where: { userId: userId(res), provider } });
     if (!count) throw notFound("key");
+    await audit(db, res, { action: "llm_key.delete", workspaceId: "personal", targetType: "llm_key", targetId: provider });
     res.json({ ok: true });
   });
 
   r.delete("/telegram", async (_req, res) => {
     await db.user.update({ where: { id: userId(res) }, data: { telegramChatId: null, telegramLinkCode: null } });
+    await audit(db, res, { action: "telegram.unlink", workspaceId: "personal" });
     res.json({ ok: true });
   });
   return r;

@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../lib/deps.js";
 import { userId } from "../lib/middleware.js";
+import { audit } from "../lib/audit.js";
 
 const DAYS = 14;
 const BREAKDOWN_DAYS = 30;
@@ -93,6 +94,7 @@ export function usageRoutes({ db }: AppDeps): Router {
     const { dailyBudgetUsd } = SetBudget.parse(req.body);
     const uid = userId(res);
     await db.user.update({ where: { id: uid }, data: { dailyBudgetUsd } });
+    await audit(db, res, { action: "budget.update", workspaceId: "personal", meta: { dailyBudgetUsd } });
     res.json({ today: await budgetStatus(db, uid) });
   });
 

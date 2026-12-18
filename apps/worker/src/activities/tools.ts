@@ -1,4 +1,4 @@
-import { loadSecrets, prisma, secretNames } from "@harness/db";
+import { loadSecrets, MissingSecrets, prisma, recordAudit, secretNames } from "@harness/db";
 import { runChannel } from "@harness/shared";
 import type { RunEvent, ToolCall } from "@harness/shared";
 import { executeToolCall } from "../tools/execute.js";
@@ -38,7 +38,33 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
   const sandbox = await sandboxFor(input.sandboxId);
   // Workspace secrets (feature 17), decrypted only when a tool call declares it needs them.
   const ws = (await prisma.run.findUnique({ where: { id: runId }, select: { workspaceId: true } }))?.workspaceId;
-  const secrets = ws ? { names: () => secretNames(prisma, ws), load: (names: string[]) => loadSecrets(prisma, ws, names) } : undefined;
+  // Every decrypt is audited (names only), including refused ones: secret access is traceable to a run.
+  const auditUse = (names: string[], missing?: string[]) =>
+    recordAudit(prisma, {
+      action: "secret.use",
+      workspaceId: ws ?? null,
+      actorId: null,
+      runId,
+      targetType: "run",
+      targetId: runId,
+      dedupeKey: `secret.use:${runId}:${index}`,
+      meta: { names, tool: call.name, owner: input.userId, ...(missing ? { refused: true, missing } : {}) },
+    });
+  const secrets = ws
+    ? {
+        names: () => secretNames(prisma, ws),
+        load: async (names: string[]) => {
+          try {
+            const values = await loadSecrets(prisma, ws, names);
+            await auditUse(names);
+            return values;
+          } catch (err) {
+            if (err instanceof MissingSecrets) await auditUse(names, err.names);
+            throw err;
+          }
+        },
+      }
+    : undefined;
 
   const redis = redisClient();
   const publish = (e: RunEvent) => void redis.publish(runChannel(input.workflowId), JSON.stringify(e)).catch(() => {});

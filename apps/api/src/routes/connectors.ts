@@ -8,6 +8,7 @@ import { AUTH_ENV_PATTERN, CONNECTOR_NAME_PATTERN, CONNECTOR_PRESETS, connectorU
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
+import { audit } from "../lib/audit.js";
 
 const Url = z
   .string()
@@ -70,7 +71,9 @@ export function connectorRoutes({ db }: AppDeps): Router {
     const data = Create.parse(req.body);
     const uid = userId(res);
     await checkAgent(data.agentId, uid);
-    res.status(201).json(view(await unique(db.connector.create({ data: { ...data, userId: uid } }))));
+    const created = await unique(db.connector.create({ data: { ...data, userId: uid } }));
+    await audit(db, res, { action: "connector.create", workspaceId: "personal", targetType: "connector", targetId: created.id, meta: { name: created.name } });
+    res.status(201).json(view(created));
   });
 
   r.patch("/:id", async (req, res) => {
@@ -80,12 +83,15 @@ export function connectorRoutes({ db }: AppDeps): Router {
     await checkAgent(patch.agentId, uid);
     // Only the fields the client sent (exactOptionalPropertyTypes: no undefined keys).
     const data = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    res.json(view(await unique(db.connector.update({ where: { id: c.id }, data }))));
+    const updated = await unique(db.connector.update({ where: { id: c.id }, data }));
+    await audit(db, res, { action: "connector.update", workspaceId: "personal", targetType: "connector", targetId: c.id, meta: { name: updated.name, fields: Object.keys(data) } });
+    res.json(view(updated));
   });
 
   r.delete("/:id", async (req, res) => {
     const c = await owned(req.params.id!, userId(res));
     await db.connector.delete({ where: { id: c.id } });
+    await audit(db, res, { action: "connector.delete", workspaceId: "personal", targetType: "connector", targetId: c.id, meta: { name: c.name } });
     res.status(204).end();
   });
 

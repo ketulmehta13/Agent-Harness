@@ -6,6 +6,7 @@ import type { AppDeps } from "../lib/deps.js";
 import { HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
 import { need, workspaceId } from "../lib/workspace.js";
+import { audit } from "../lib/audit.js";
 
 const Name = z
   .string()
@@ -35,13 +36,17 @@ export function secretRoutes({ db }: AppDeps): Router {
     if (!masterKey()) throw new HttpError(503, "Workspace secrets need SECRETS_MASTER_KEY on this server");
     const name = Name.parse(req.params.name);
     const { value } = Value.parse(req.body);
-    res.json({ secret: await saveSecret(db, workspaceId(res), name, value, userId(res)) });
+    const secret = await saveSecret(db, workspaceId(res), name, value, userId(res));
+    // Name only: the value never goes in the audit log either.
+    await audit(db, res, { action: "secret.set", targetType: "secret", targetId: name, meta: { replaced: secret.updatedAt > secret.createdAt } });
+    res.json({ secret });
   });
 
   r.delete("/:name", async (req, res) => {
     need(res, "owner");
     const { count } = await db.secret.deleteMany({ where: { workspaceId: workspaceId(res), name: req.params.name } });
     if (!count) throw notFound("secret");
+    await audit(db, res, { action: "secret.delete", targetType: "secret", targetId: req.params.name! });
     res.json({ ok: true });
   });
   return r;

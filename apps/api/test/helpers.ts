@@ -112,7 +112,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
     ctx.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   beforeEach(async () => {
-    await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry", "Connector", "Artifact", "MemoryFact", "MemoryEvent", "UserSkill" CASCADE`);
+    await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry", "Connector", "Artifact", "MemoryFact", "MemoryEvent", "UserSkill", "AuditEvent" CASCADE`);
     // Row delete, not TRUNCATE CASCADE: that would also empty Template (built-ins have a nullable workspace FK).
     await db.workspace.deleteMany({});
     ctx.control = fakeControl();

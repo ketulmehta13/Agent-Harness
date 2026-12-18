@@ -9,7 +9,8 @@
     "./memory": "./src/memory.ts",
     "./template": "./src/template.ts",
     "./workspace": "./src/workspace.ts",
-    "./secrets": "./src/secrets.ts"
+    "./secrets": "./src/secrets.ts",
+    "./audit": "./src/audit.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

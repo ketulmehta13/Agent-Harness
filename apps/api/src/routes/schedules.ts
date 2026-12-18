@@ -6,6 +6,7 @@ import type { AppDeps } from "../lib/deps.js";
 import { HttpError, notFound } from "../lib/http.js";
 import { InvalidScheduleError } from "../services/control.js";
 import { userId } from "../lib/middleware.js";
+import { audit } from "../lib/audit.js";
 
 // 5- or 6-field cron, or a macro. Temporal does the full validation; this catches obvious typos early.
 const CRON = /^(@(yearly|annually|monthly|weekly|daily|hourly)|(\S+\s+){4,5}\S+)$/;
@@ -52,6 +53,7 @@ export function scheduleRoutes({ db, control }: AppDeps): Router {
       if (err instanceof InvalidScheduleError) throw new HttpError(400, `invalid schedule: ${err.message}`);
       throw err;
     }
+    await audit(db, res, { action: "schedule.create", workspaceId: "personal", targetType: "schedule", targetId: id, meta: { cron: body.cron ?? null, intervalSeconds: body.intervalSeconds ?? null, task: body.task.slice(0, 200) } });
     res.status(201).json({ id });
   });
 
@@ -59,6 +61,7 @@ export function scheduleRoutes({ db, control }: AppDeps): Router {
     const id = req.params.id!;
     if ((await control.scheduleOwner(id)) !== userId(res)) throw notFound("schedule");
     await control.deleteSchedule(id);
+    await audit(db, res, { action: "schedule.delete", workspaceId: "personal", targetType: "schedule", targetId: id });
     res.status(204).end();
   });
 
