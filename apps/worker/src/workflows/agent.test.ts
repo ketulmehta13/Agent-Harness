@@ -38,6 +38,8 @@ type FakeOpts = {
   review?: (call: ToolCall) => "allow" | "ask_human" | "block" | Error;
   /** Runs inside callLLM before it returns reply n (0-based); used to send signals mid-call. */
   onLLM?: (n: number) => Promise<void>;
+  /** What collectOutputs returns (an Error = it fails). */
+  outputs?: Awaited<ReturnType<Acts["collectOutputs"]>> | Error;
   /** What recallMemory returns. */
   memory?: Awaited<ReturnType<Acts["recallMemory"]>>;
 };
@@ -63,6 +65,9 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     notified: [] as Parameters<Acts["notify"]>[0][],
     pauses: 0,
     resumes: 0,
+    staged: [] as Parameters<Acts["stageInputs"]>[0][],
+    /** Each collectOutputs call, with how many runs had finished at that point. */
+    collected: [] as { runId: string; finishedBefore: number }[],
   };
   let llmCalls = 0;
   const acts: Acts = {
@@ -114,6 +119,12 @@ function fakes(replies: (LLMReply | Error)[], opts: FakeOpts = {}) {
     finishRun: async (f) => void log.finished.push(f),
     setRunStatus: async ({ status }) => void log.statuses.push(status),
     notify: async (n) => (log.notified.push(n), { sent: [] }),
+    stageInputs: async (s) => (log.staged.push(s), { staged: ["data.csv"] }),
+    collectOutputs: async ({ runId }) => {
+      log.collected.push({ runId, finishedBefore: log.finished.length });
+      if (opts.outputs instanceof Error) throw opts.outputs;
+      return opts.outputs ?? { saved: [], skipped: [] };
+    },
     pauseSandbox: async () => void log.pauses++,
     resumeSandbox: async () => void log.resumes++,
     reviewToolCall: async ({ task, call }) => {
@@ -234,6 +245,31 @@ describe("agentWorkflow", () => {
       expect(result.status).toBe("COMPLETED");
       expect(log.approvals.at(-1)).toEqual({ resolved: "REJECTED" });
       expect(log.tools).toHaveLength(0);
+    }, 60_000);
+  });
+
+  describe("files in and out", () => {
+    const withFiles = (workflowId: string) =>
+      env.client.workflow.start<typeof agentWorkflow>("agentWorkflow", { taskQueue: "test", workflowId, args: [{ ...req, fileIds: ["f1"] }] });
+
+    it("copies attached files into the sandbox, then saves outputs before the sandbox is removed", async () => {
+      const { acts, log } = fakes([toolReply(1), final()], { outputs: { saved: ["result.csv"], skipped: [{ name: "big.bin", reason: "larger than 10 MB" }] } });
+      const { result } = await run(acts, "wf-files", undefined, withFiles);
+      expect(result.status).toBe("COMPLETED");
+      expect(log.staged).toEqual([{ runId: expect.any(String), sandboxId: "sbx-1" }]);
+      expect(log.collected).toHaveLength(1);
+      expect(log.collected[0]!.finishedBefore).toBe(0);
+      const texts = log.events.flatMap((e) => (e.type === "message" ? [e.text] : []));
+      expect(texts).toEqual(expect.arrayContaining(["files copied to ./inputs/: data.csv", "files saved: result.csv", "file not saved: big.bin (larger than 10 MB)"]));
+    }, 60_000);
+
+    it("doesn't stage anything without attachments, and a failed save doesn't fail the run", async () => {
+      const { acts, log } = fakes([final()], { outputs: new Error("disk full") });
+      const { result } = await run(acts, "wf-files-fail");
+      expect(result.status).toBe("COMPLETED");
+      expect(log.staged).toEqual([]);
+      expect(log.finished[0]).toMatchObject({ status: "COMPLETED", sandboxId: "sbx-1" });
+      expect(log.events).toContainEqual({ type: "message", text: expect.stringContaining("saving output files failed") });
     }, 60_000);
   });
 
@@ -653,6 +689,8 @@ describe("agentWorkflow", () => {
       expect(log.llmInputs[2]!.at(-1)).toMatchObject({ content: expect.not.stringContaining("Harness note") });
       expect(log.finished).toHaveLength(1);
       expect(log.finished[0]).toMatchObject({ status: "COMPLETED", sandboxId: "sbx-1" });
+      // Outputs saved at each answer; not again at the end, while the sandbox is paused.
+      expect(log.collected).toHaveLength(2);
     }, 60_000);
 
     it("after a blocked call, the next message says earlier blocks applied only to those calls", async () => {

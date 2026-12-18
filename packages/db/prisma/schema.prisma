@@ -55,6 +55,7 @@ model User {
   createdAt    DateTime @default(now())
   agents       Agent[]
   connectors   Connector[]
+  artifacts    Artifact[]
 }
 
 /// A saved agent configuration. A run started with an agentId uses these instead of the defaults.
@@ -163,10 +164,33 @@ model Run {
   steps          Step[]
   approvals      Approval[]
   userMessages   UserMessage[]
+  artifacts      Artifact[]
 
   @@index([userId, createdAt])
   @@index([status])
   @@index([workflowId])
+}
+
+/// A file in or out of a run. Bytes live on the server's disk (ARTIFACTS_DIR) under storageKey.
+/// Inputs are uploaded before the run exists (runId null) and attached when it starts.
+model Artifact {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  runId      String?
+  run        Run?     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  /// "input" (uploaded, copied to ./inputs/) or "output" (saved from ./outputs/).
+  kind       String
+  /// Path relative to inputs/ or outputs/ (outputs may sit in subfolders).
+  name       String
+  size       Int
+  sha256     String
+  storageKey String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([runId, kind, name])
+  @@index([userId, createdAt])
 }
 
 model Step {

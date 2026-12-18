@@ -14,6 +14,8 @@ export type RunRequest = {
   agentId?: string;
   /** Task template the task was filled from; its agent settings apply when agentId is absent. */
   templateId?: string;
+  /** Uploaded input files (Artifact ids) to attach to the run and copy into its sandbox. */
+  fileIds?: string[];
 };
 
 export const RunRequestSchema = z.object({
@@ -25,6 +27,7 @@ export const RunRequestSchema = z.object({
   threadId: z.string().min(1).optional(),
   agentId: z.string().min(1).optional(),
   templateId: z.string().min(1).optional(),
+  fileIds: z.array(z.string().min(1)).max(5).optional(),
 });
 
 /** Validates an external payload and returns it in the exact RunRequest shape (no `undefined` keys). */
@@ -39,5 +42,6 @@ export function parseRunRequest(input: unknown): RunRequest {
     ...(r.threadId !== undefined ? { threadId: r.threadId } : {}),
     ...(r.agentId !== undefined ? { agentId: r.agentId } : {}),
     ...(r.templateId !== undefined ? { templateId: r.templateId } : {}),
+    ...(r.fileIds !== undefined ? { fileIds: r.fileIds } : {}),
   };
 }

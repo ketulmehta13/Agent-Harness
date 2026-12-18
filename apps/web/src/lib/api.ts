@@ -100,6 +100,9 @@ export type UsageReport = {
   models: { model: string; costUsd: number; inputTokens: number; outputTokens: number; calls: number }[];
 };
 export type AuthResult = { token: string; user: { id: string; email: string } };
+/** A file in or out of a run: "input" = attached on the run form, "output" = saved from ./outputs/. */
+export type RunFile = { id: string; kind: "input" | "output"; name: string; size: number; createdAt: string; updatedAt: string };
+export type UploadedFile = { id: string; name: string; size: number };
 
 export class ApiError extends Error {
   constructor(
@@ -137,6 +140,38 @@ function errorMessage(data: unknown): string | undefined {
   const first = issues?.[0];
   if (first) return first.path ? `${first.path}: ${first.message}` : first.message;
   return typeof error === "string" ? error : undefined;
+}
+
+/** Raw-body upload (no multipart): the API keeps the file until a run attaches it. */
+export async function uploadFile(file: File): Promise<UploadedFile> {
+  const res = await fetch(`${API_URL}/files?name=${encodeURIComponent(file.name)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", Authorization: `Bearer ${getToken() ?? ""}` },
+    body: file,
+  });
+  const data: unknown = await res.json().catch(() => null);
+  if (!res.ok) {
+    if (res.status === 401) clearSession();
+    throw new ApiError(res.status, `${file.name}: ${errorMessage(data) ?? `upload failed (${res.status})`}`);
+  }
+  return data as UploadedFile;
+}
+
+/** A plain link can't carry the bearer token: fetch the bytes, then save them through a temporary object URL. */
+export async function downloadRunFile(runId: string, file: Pick<RunFile, "id" | "name">): Promise<void> {
+  const res = await fetch(`${API_URL}/runs/${encodeURIComponent(runId)}/files/${encodeURIComponent(file.id)}`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+  });
+  if (!res.ok) {
+    if (res.status === 401) clearSession();
+    throw new ApiError(res.status, errorMessage(await res.json().catch(() => null)) ?? `download failed (${res.status})`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: file.name.split("/").pop() ?? "file" });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export const streamUrl = (runId: string) => `${API_URL}/runs/${encodeURIComponent(runId)}/stream?access_token=${encodeURIComponent(getToken() ?? "")}`;

@@ -11,5 +11,7 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 .playwright-mcp/
+# Run files (uploads and agent outputs), see ARTIFACTS_DIR
+.data/
 # Written by `next dev` on every run (agent notes); not project docs
 apps/web/AGENTS.md

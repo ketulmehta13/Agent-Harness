@@ -1,7 +1,8 @@
 "use client";
-import { Loader2, Plus } from "lucide-react";
+import { INPUT_EXTENSIONS, INPUT_LIMITS, formatBytes, inputFileProblem } from "@harness/shared";
+import { Loader2, Paperclip, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -10,8 +11,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useAgents, useStartRun } from "@/hooks/queries";
+import { uploadFile } from "@/lib/api";
 
 const NO_AGENT = "__none";
+const ACCEPT = INPUT_EXTENSIONS.map((e) => `.${e}`).join(",");
 
 export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
   const router = useRouter();
@@ -20,21 +23,52 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const [task, setTask] = useState("");
   const [agentId, setAgentId] = useState(NO_AGENT);
   const [threadId, setThreadId] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
 
-  const submit = (e: React.FormEvent) => {
+  // Checked here for a quick answer; the API checks the same rules again.
+  const addFiles = (list: FileList | null) => {
+    const next = [...files];
+    for (const f of list ?? []) {
+      const problem = inputFileProblem(f.name, f.size);
+      if (problem) toast.error(`${f.name}: ${problem}`);
+      else if (next.some((x) => x.name === f.name)) toast.error(`${f.name} is already attached`);
+      else if (next.length >= INPUT_LIMITS.maxFiles) toast.error(`At most ${INPUT_LIMITS.maxFiles} files per run`);
+      else next.push(f);
+    }
+    setFiles(next);
+    if (picker.current) picker.current.value = "";
+  };
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    let ids: string[] = [];
+    if (files.length) {
+      setUploading(true);
+      try {
+        ids = (await Promise.all(files.map(uploadFile))).map((f) => f.id);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "upload failed");
+        return;
+      } finally {
+        setUploading(false);
+      }
+    }
     start.mutate(
-      { task, ...(agentId !== NO_AGENT ? { agentId } : {}), ...(threadId.trim() ? { threadId: threadId.trim() } : {}) },
+      { task, ...(agentId !== NO_AGENT ? { agentId } : {}), ...(threadId.trim() ? { threadId: threadId.trim() } : {}), ...(ids.length ? { files: ids } : {}) },
       {
         onSuccess: ({ runId }) => {
           onOpenChange(false);
           setTask("");
+          setFiles([]);
           router.push(`/runs/${runId}`);
         },
         onError: (err) => toast.error(err.message),
       },
     );
   };
+  const busy = uploading || start.isPending;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -77,10 +111,40 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
             </div>
           </div>
           <p className="text-xs text-muted-foreground">With a thread, the run stays open after answering and waits for your next message.</p>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="run-files">Files (optional)</Label>
+              <input id="run-files" ref={picker} type="file" multiple accept={ACCEPT} className="sr-only" onChange={(e) => addFiles(e.target.files)} disabled={!!threadId.trim()} />
+              <Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()} disabled={!!threadId.trim() || files.length >= INPUT_LIMITS.maxFiles}>
+                <Paperclip className="size-3.5" />
+                Attach files
+              </Button>
+            </div>
+            {files.length > 0 && (
+              <ul className="space-y-1" aria-label="Attached files">
+                {files.map((f) => (
+                  <li key={f.name} className="flex items-center justify-between gap-2 rounded-md bg-muted px-2 py-1 text-xs">
+                    <span className="min-w-0 truncate font-mono">{f.name}</span>
+                    <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
+                      {formatBytes(f.size)}
+                      <button type="button" className="rounded p-0.5 hover:bg-background focus-visible:outline-2 focus-visible:outline-ring" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}>
+                        <X className="size-3.5" />
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {threadId.trim()
+                ? "Files can't be attached to a thread."
+                : `Copied to ./inputs/ for the agent. Up to ${INPUT_LIMITS.maxFiles} files, ${INPUT_LIMITS.maxBytes / 1024 / 1024} MB each: data, text, code, images, PDF. Files the agent saves in ./outputs/ appear on the run page.`}
+            </p>
+          </div>
           <DialogFooter>
-            <Button type="submit" disabled={!task.trim() || start.isPending}>
-              {start.isPending && <Loader2 className="size-4 animate-spin" />}
-              Start run
+            <Button type="submit" disabled={!task.trim() || busy}>
+              {busy && <Loader2 className="size-4 animate-spin" />}
+              {uploading ? "Uploading…" : "Start run"}
             </Button>
           </DialogFooter>
         </form>

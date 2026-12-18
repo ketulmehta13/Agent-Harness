@@ -10,6 +10,7 @@ import { ApprovalBanner } from "@/components/runs/approval-banner";
 import { ChatInput } from "@/components/runs/chat-input";
 import { FilesPanel } from "@/components/runs/files-panel";
 import { MessagesPanel } from "@/components/runs/messages-panel";
+import { RunDownloads } from "@/components/runs/run-downloads";
 import { RunHeader } from "@/components/runs/run-header";
 import { TerminalPanel } from "@/components/runs/terminal-panel";
 import { Timeline } from "@/components/runs/timeline";
@@ -135,6 +136,7 @@ export default function RunPage() {
               <TerminalPanel text={term} chatOpen={active} />
             </TabsContent>
             <TabsContent value="files" className="surface mt-3 p-3">
+              <RunDownloads runId={id} active={active} />
               <FilesPanel items={items} />
             </TabsContent>
             <TabsContent value="messages" className="surface mt-3 p-3">

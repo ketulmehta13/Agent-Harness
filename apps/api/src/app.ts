@@ -6,6 +6,7 @@ import { cors, requireAuth } from "./lib/middleware.js";
 import { agentRoutes } from "./routes/agents.js";
 import { authRoutes } from "./routes/auth.js";
 import { connectorRoutes } from "./routes/connectors.js";
+import { fileRoutes, runFileRoutes } from "./routes/files.js";
 import { meRoutes } from "./routes/me.js";
 import { messageRoutes } from "./routes/messages.js";
 import { runRoutes } from "./routes/runs.js";
@@ -37,6 +38,8 @@ export function createApp(deps: AppDeps): Express {
   const auth = requireAuth(deps.tokens);
   app.use("/me", auth, meRoutes(deps));
   app.use("/agents", auth, agentRoutes(deps));
+  app.use("/files", auth, fileRoutes(deps));
+  app.use("/runs/:id/files", auth, runFileRoutes(deps));
   app.use("/runs", auth, runRoutes(deps));
   app.use("/schedules", auth, scheduleRoutes(deps));
   app.use("/messages", auth, messageRoutes(deps));

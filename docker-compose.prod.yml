@@ -80,6 +80,9 @@ services:
       API_PORT: 4000
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-at-least-32-chars}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    # Run files: the API serves what the worker saves, so both mount the same volume.
+    volumes:
+      - artifacts:/app/.data/artifacts
     ports:
       - "127.0.0.1:${API_HOST_PORT:-4000}:4000"
     depends_on:
@@ -102,6 +105,7 @@ services:
     # The socket gives the worker control of the host's Docker: with SANDBOX=e2b, delete this mount.
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - artifacts:/app/.data/artifacts
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -143,3 +147,4 @@ volumes:
   redisdata:
   temporaldata:
   ollamadata:
+  artifacts:

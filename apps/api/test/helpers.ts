@@ -110,7 +110,7 @@ export function setupApi(configOverrides: Partial<ApiConfig> = {}) {
     ctx.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   beforeEach(async () => {
-    await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry", "Connector" CASCADE`);
+    await db.$executeRawUnsafe(`TRUNCATE "Approval", "Step", "Run", "Agent", "User", "CostEntry", "Connector", "Artifact" CASCADE`);
     ctx.control = fakeControl();
     ctx.events = fakeBus();
     ctx.telegram = fakeTelegram();

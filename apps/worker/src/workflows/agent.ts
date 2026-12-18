@@ -136,6 +136,12 @@ const notifier = proxyActivities<typeof activities>({
   startToCloseTimeout: "30 seconds",
   retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
 });
+// Files in/out of the sandbox: up to 10 MB each, so a few minutes with heartbeats.
+const files = proxyActivities<typeof activities>({
+  startToCloseTimeout: "5 minutes",
+  heartbeatTimeout: "30 seconds",
+  retry: { maximumAttempts: 3, initialInterval: "2 seconds" },
+});
 const tools = proxyActivities<typeof activities>({
   startToCloseTimeout: "5 minutes",
   heartbeatTimeout: "30 seconds",
@@ -210,6 +216,21 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     }
   };
 
+  /**
+   * Saves ./outputs/ as run artifacts. Skipped while the sandbox is paused: nothing ran since the
+   * last save. Best effort: a failure is reported in the run log, never fails the run.
+   */
+  const saveOutputs = async () => {
+    if (!sandboxId || helper || sandboxPaused || !patched("files-v1")) return;
+    try {
+      const r = await files.collectOutputs({ runId, userId: req.userId, sandboxId });
+      if (r.saved.length) await emit({ type: "message", text: `files saved: ${r.saved.join(", ")}` });
+      for (const s of r.skipped) await emit({ type: "message", text: `file not saved: ${s.name} (${s.reason})` });
+    } catch (err) {
+      await emit({ type: "message", text: `saving output files failed: ${failureMessage(err)}` });
+    }
+  };
+
   const finish = async (
     status: RunResult["status"],
     extra: { finalText?: string; error?: string },
@@ -218,6 +239,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     if (extra.error !== undefined) {
       await emit({ type: "message", text: status === "CANCELLED" ? `Run stopped: ${extra.error}` : `Run failed: ${extra.error}` });
     }
+    await saveOutputs(); // before finishRun, which removes the sandbox
     await db.finishRun({ runId, status, usage, costUsd: cost, ...extra, ...(sandboxId && !helper ? { sandboxId } : {}) });
     await emit({ type: "status", status });
     // A chat thread's answers are read live; only one-off runs (api, cron, webhook) report finishing.
@@ -287,6 +309,10 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
           ...(config.git ? { git: config.git } : {}),
         });
         sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
+        if (req.fileIds?.length && patched("files-v1")) {
+          const s = await files.stageInputs({ runId, sandboxId: sbx.sandboxId });
+          await emit({ type: "message", text: `files copied to ./inputs/: ${s.staged.join(", ") || "none"}` });
+        }
         system = systemPrompt(sbx.description, config.instructions, config.skills);
         // Memory is read once per run, into the first message: stable for the prompt cache.
         const memory = await db.recallMemory({ userId: req.userId, task: req.task });
@@ -356,6 +382,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
      * after threadTtlMs. Durable timers: a worker restart resumes the same wait.
      */
     const idle = async (finalText: string): Promise<"message" | "stop" | "expired"> => {
+      await saveOutputs(); // each thread answer's files show up right away, not only at the end
       await db.setRunStatus({ runId, status: "IDLE", finalText });
       await emit({ type: "status", status: "IDLE" });
       const t0 = Date.now();

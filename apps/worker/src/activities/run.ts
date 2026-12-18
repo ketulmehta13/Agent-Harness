@@ -110,6 +110,13 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     },
     update: { status: "RUNNING" },
   });
+  if (req.fileIds?.length) {
+    // Only the user's own uploads that aren't on another run; a retry finds them already attached here.
+    await prisma.artifact.updateMany({
+      where: { id: { in: req.fileIds }, userId: req.userId, kind: "input", OR: [{ runId: null }, { runId }] },
+      data: { runId },
+    });
+  }
   // Budget gate for every new run, whatever started it (API, cron, webhook). The row exists first, so the
   // refusal shows up in /runs as a FAILED run with the reason. Helpers spend from their parent's run,
   // which already passed this gate.

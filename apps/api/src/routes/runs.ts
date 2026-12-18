@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { budgetMessage, budgetStatus } from "@harness/db";
-import { checkTemplateValues, renderTemplate, runWorkflowId, type RunRequest } from "@harness/shared";
+import { attachedFilesNote, checkTemplateValues, INPUT_LIMITS, renderTemplate, runWorkflowId, type RunRequest } from "@harness/shared";
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
@@ -24,6 +24,8 @@ const StartRun = z.object({
   /** Retrying with the same key never starts a second run. Default: a fresh UUID. */
   idempotencyKey: Key.optional(),
   context: z.unknown().optional(),
+  /** Uploaded input files (ids from POST /files), copied into the run's sandbox. */
+  files: z.array(z.string().min(1).max(100)).max(INPUT_LIMITS.maxFiles).optional(),
 }).refine((b) => (b.task === undefined) !== (b.template === undefined), { message: "give either task or template", path: ["task"] });
 
 const ListRuns = z.object({
@@ -81,6 +83,16 @@ export function runRoutes(deps: AppDeps): Router {
       res.json({ runId: existing.id, workflowId: existing.workflowId, duplicate: true });
       return;
     }
+    const fileIds = body.files?.length ? [...new Set(body.files)] : undefined;
+    if (fileIds) {
+      // A message to a running thread carries text only; files go with a new run.
+      if (body.threadId) throw new HttpError(400, "files can only be attached when starting a run, not to a chat thread");
+      const rows = await db.artifact.findMany({ where: { id: { in: fileIds }, userId: uid, kind: "input", runId: null } });
+      if (rows.length !== fileIds.length) throw new HttpError(400, "some attached files weren't found (or already belong to a run): upload them again");
+      if (new Set(rows.map((f) => f.name)).size !== rows.length) throw new HttpError(400, "two attached files have the same name");
+      // Names and sizes only: the contents stay in the sandbox, out of the prompt.
+      task = `${task}\n\n${attachedFilesNote(rows)}`;
+    }
     // Refuse early with the reason (402), instead of a run that fails at once. The worker checks again,
     // since cron and webhook runs never come through here.
     const budget = await budgetStatus(db, uid);
@@ -95,6 +107,7 @@ export function runRoutes(deps: AppDeps): Router {
       ...(body.threadId ? { threadId: body.threadId } : {}),
       ...(body.agentId ? { agentId: body.agentId } : {}),
       ...(body.context !== undefined ? { context: body.context } : {}),
+      ...(fileIds ? { fileIds } : {}),
     };
     const { runId } = await control.start(runReq, { workflowId, thread: body.threadId !== undefined });
     // 202: accepted; the run proceeds in the worker. Follow it on /runs/:id/stream.

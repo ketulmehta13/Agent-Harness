@@ -1,12 +1,13 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TaskTemplate } from "@harness/shared";
-import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool } from "@/lib/api";
+import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool, type RunFile } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
   runs: (filters: object) => ["runs", filters] as const,
   run: (id: string) => ["run", id] as const,
+  runFiles: (id: string) => ["run", id, "files"] as const,
   agents: ["agents"] as const,
   schedules: ["schedules"] as const,
   messages: ["messages"] as const,
@@ -31,10 +32,18 @@ export function useRuns(filters: RunFilters) {
 
 export const useRun = (id: string) => useQuery({ queryKey: keys.run(id), queryFn: () => api<RunDetail>(`/runs/${encodeURIComponent(id)}`) });
 
+/** A run's attached and produced files. Polled while the run is active: outputs are saved at each answer and at the end. */
+export const useRunFiles = (id: string, live: boolean) =>
+  useQuery({
+    queryKey: keys.runFiles(id),
+    queryFn: () => api<{ items: RunFile[] }>(`/runs/${encodeURIComponent(id)}/files`),
+    refetchInterval: live ? 5_000 : false,
+  });
+
 export function useStartRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { task?: string; template?: { id: string; values: Record<string, string> }; agentId?: string; threadId?: string }) =>
+    mutationFn: (body: { task?: string; template?: { id: string; values: Record<string, string> }; agentId?: string; threadId?: string; files?: string[] }) =>
       api<{ runId: string }>("/runs", { method: "POST", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
     // A 402 (over budget) changes what the spend card should say.
