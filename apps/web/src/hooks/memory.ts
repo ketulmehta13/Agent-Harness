@@ -57,3 +57,19 @@ export function useMemoryActions() {
     deleteSkill: useAction((name: string) => api(`/memory/skills/${encodeURIComponent(name)}`, { method: "DELETE" })),
   };
 }
+
+/** Learning by demonstration: a skill draft from a finished run (only fetched when the dialog opens). */
+export type SkillDraft = SkillInput & { nameTaken: boolean };
+export const useSkillDraft = (runId: string, enabled: boolean) =>
+  useQuery({ queryKey: ["run", runId, "skill-draft"], queryFn: () => api<SkillDraft>(`/runs/${encodeURIComponent(runId)}/skill-draft`), enabled, staleTime: 0, gcTime: 0 });
+
+/** Saved skills that match a task being typed (the worker tells the agent about the same ones). */
+export const useSkillSuggestions = (task: string) => {
+  const t = task.trim();
+  return useQuery({
+    queryKey: ["memory", "suggest", t],
+    queryFn: async () => (await api<{ items: SkillEntry[] }>(`/memory/skills/suggest?task=${encodeURIComponent(t.slice(0, 2000))}`)).items,
+    enabled: t.length >= 8,
+    staleTime: 30_000,
+  });
+};

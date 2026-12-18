@@ -2,7 +2,7 @@ import { ApplicationFailure, log } from "@temporalio/activity";
 import { listServerTools, mcpToolName } from "@harness/mcp";
 import { budgetMessage, budgetStatus, ensurePersonalWorkspace, Prisma, prisma, recordAudit, roleIn } from "@harness/db";
 import type { Usage } from "@harness/llm";
-import { TemplateAgentSchema, type Msg, type RunRequest } from "@harness/shared";
+import { matchSkills, TemplateAgentSchema, type Msg, type RunRequest } from "@harness/shared";
 import type { ToolPolicy } from "../core/authorize.js";
 import { historyFromSteps } from "../core/fork.js";
 import type { SkillInfo } from "../core/memory.js";
@@ -32,6 +32,8 @@ export type RunConfig = {
   compactAtTokens?: number;
   /** Skill names + descriptions for the system prompt. */
   skills?: SkillInfo[];
+  /** Skills that match the task (feature 21): named in the first message so the agent reads them first. */
+  suggestedSkills?: SkillInfo[];
   /** Threads: pause the sandbox after this long without a message (SANDBOX_IDLE_MINUTES). */
   idlePauseMs: number;
   /** Threads: end the run after this long without a message (THREAD_TTL_HOURS). */
@@ -213,9 +215,16 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     ...(process.env.CHECKPOINTS !== "off" && !input.parentRunId ? { checkpoints: true } : {}),
     ...(fork ? { fork } : {}),
     compactAtTokens: llmSetup().compactAtTokens,
-    skills: await listSkills(req.userId),
+    ...(await skillsFor(req.userId, req.task)),
     git: gitIdentity(agent, owner?.email),
   };
+}
+
+/** Every skill for the system prompt, plus the few that match this task. Computed here, not in the workflow: it reads the DB. */
+async function skillsFor(userId: string, task: string): Promise<{ skills: SkillInfo[]; suggestedSkills?: SkillInfo[] }> {
+  const skills = await listSkills(userId);
+  const suggested = matchSkills(task, skills);
+  return { skills, ...(suggested.length ? { suggestedSkills: suggested } : {}) };
 }
 
 /** The source run's steps before the fork point, as history, plus the latest checkpoint at or before it. */

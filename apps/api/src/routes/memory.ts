@@ -12,6 +12,7 @@ import {
   SKILL_MAX_CHARS,
   SKILL_NAME,
 } from "@harness/shared";
+import { matchSkills } from "@harness/shared/skill-learn";
 import type { AppDeps } from "../lib/deps.js";
 import { conflict, HttpError, notFound } from "../lib/http.js";
 import { userId } from "../lib/middleware.js";
@@ -126,6 +127,12 @@ export function memoryRoutes({ db }: AppDeps): Router {
     const all = await listSkillsFor(db, userId(res));
     const needle = q?.toLowerCase();
     res.json({ items: needle ? all.filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(needle)) : all });
+  });
+
+  // Skills that fit a task about to be started (the new-run form shows them; the worker names them to the agent).
+  r.get("/skills/suggest", async (req, res) => {
+    const { task } = z.object({ task: z.string().trim().max(20_000).default("") }).parse(req.query);
+    res.json({ items: matchSkills(task, await listSkillsFor(db, userId(res))).map(({ name, description }) => ({ name, description })) });
   });
 
   r.get("/skills/:name", async (req, res) => {

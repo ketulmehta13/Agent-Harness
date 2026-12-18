@@ -13,6 +13,7 @@ import { audit } from "../lib/audit.js";
 import { failIfLost, failLostRuns, LOST_ERROR } from "../services/reconcile.js";
 import { streamRun } from "./stream.js";
 import { loadTemplate } from "./templates.js";
+import { draftSkill } from "@harness/shared/skill-learn";
 
 const newRunId = (body: unknown) => (body as { runId?: string } | null)?.runId ?? null;
 
@@ -233,6 +234,18 @@ export function runRoutes(deps: AppDeps): Router {
   }
 
   // Fork from a step: a new run with the steps before it copied, continuing from there.
+  // Learning by demonstration: a skill draft (goal, steps, checks) from a run that finished well. The user edits
+  // and saves it on the run page (POST /memory/skills); nothing is saved here.
+  r.get("/:id/skill-draft", async (req, res) => {
+    const { run } = await runAccess(db, userId(res), req.params.id!, "viewer");
+    // COMPLETED, or a thread that answered (IDLE with an answer): a failed run is not a recipe to repeat.
+    if (!(run.status === "COMPLETED" || (run.status === "IDLE" && run.finalText))) throw conflict("only a run that finished successfully can become a skill");
+    const steps = await db.step.findMany({ where: { runId: run.id }, orderBy: { index: "asc" }, select: { kind: true, name: true, input: true, output: true } });
+    const draft = draftSkill(run, steps);
+    const taken = await db.userSkill.findUnique({ where: { userId_name: { userId: userId(res), name: draft.name } }, select: { id: true } });
+    res.json({ ...draft, nameTaken: Boolean(taken) });
+  });
+
   r.post("/:id/fork", async (req, res) => {
     const body = Fork.parse(req.body);
     const uid = userId(res);

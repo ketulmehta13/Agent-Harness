@@ -1,8 +1,8 @@
 "use client";
 import { INPUT_EXTENSIONS, INPUT_LIMITS, formatBytes, inputFileProblem } from "@harness/shared/files";
-import { Loader2, Paperclip, Plus, X } from "lucide-react";
+import { BookOpen, Loader2, Paperclip, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useSkillSuggestions } from "@/hooks/memory";
 import { useAgents, useStartRun } from "@/hooks/queries";
 import { uploadFile } from "@/lib/api";
 
@@ -22,6 +23,8 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const agents = useAgents();
   const start = useStartRun();
   const [task, setTask] = useState("");
+  // Saved skills that fit the task (the worker names the same ones to the agent). Deferred: not one request per key.
+  const suggestions = useSkillSuggestions(useDeferredValue(task));
   const [agentId, setAgentId] = useState(NO_AGENT);
   const [threadId, setThreadId] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -89,6 +92,15 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           <div className="space-y-2">
             <Label htmlFor="task">Task</Label>
             <Textarea id="task" value={task} onChange={(e) => setTask(e.target.value)} rows={5} placeholder="e.g. Write a Python script that prints the first 20 primes, run it, and send me the output." required />
+            {!!suggestions.data?.length && (
+              <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="skill-suggestions">
+                <BookOpen className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+                <span>
+                  Matching skill{suggestions.data.length > 1 ? "s" : ""}: <span className="font-mono text-foreground">{suggestions.data.map((s) => s.name).join(", ")}</span>. The agent is told to read{" "}
+                  {suggestions.data.length > 1 ? "them" : "it"} first.
+                </span>
+              </p>
+            )}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">

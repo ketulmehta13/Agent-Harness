@@ -10,3 +10,4 @@ export * from "./workspace.js";
 export * from "./secrets.js";
 export * from "./audit.js";
 export * from "./marketplace.js";
+export * from "./skill-learn.js";

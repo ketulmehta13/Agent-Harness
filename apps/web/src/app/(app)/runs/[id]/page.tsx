@@ -4,7 +4,7 @@
 import type { RunEvent } from "@harness/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
-import { GitBranch, RotateCcw } from "lucide-react";
+import { BookmarkPlus, GitBranch, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import { LiveView } from "@/components/runs/live-view";
 import { MessagesPanel } from "@/components/runs/messages-panel";
 import { RunDownloads } from "@/components/runs/run-downloads";
 import { RunHeader } from "@/components/runs/run-header";
+import { SaveSkillDialog } from "@/components/runs/save-skill-dialog";
 import { TerminalPanel } from "@/components/runs/terminal-panel";
 import { Timeline } from "@/components/runs/timeline";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ export default function RunPage() {
   const router = useRouter();
   /** Step the fork dialog opens at; null = closed. */
   const [forkAt, setForkAt] = useState<number | null>(null);
+  const [savingSkill, setSavingSkill] = useState(false);
 
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [live, setLive] = useState<Live>({});
@@ -110,6 +112,8 @@ export default function RunPage() {
   const canChange = roleAtLeast(role, "member");
   const canApprove = roleAtLeast(role, "approver");
   const canFork = canChange && !data.threadId && agentSteps.length > 0;
+  // A run that finished well can be kept as a skill (a thread that answered counts). Skills are personal: viewers too.
+  const canSaveSkill = status === "COMPLETED" || (status === "IDLE" && Boolean(data.finalText));
   const canReplay = canChange && !data.threadId && (status === "FAILED" || status === "CANCELLED");
   const replay = () =>
     actions.replay.mutate(undefined, {
@@ -157,6 +161,12 @@ export default function RunPage() {
                 Replay
               </Button>
             )}
+            {canSaveSkill && (
+              <Button variant="outline" size="sm" onClick={() => setSavingSkill(true)}>
+                <BookmarkPlus className="size-3.5" />
+                Save as skill
+              </Button>
+            )}
             {canFork && (
               <Button variant="outline" size="sm" onClick={() => setForkAt(agentSteps.length)}>
                 <GitBranch className="size-3.5" />
@@ -166,6 +176,7 @@ export default function RunPage() {
           </>
         }
       />
+      <SaveSkillDialog runId={data.id} open={savingSkill} onOpenChange={setSavingSkill} />
       <ForkDialog
         runId={data.id}
         task={data.task}

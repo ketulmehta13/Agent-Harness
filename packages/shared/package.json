@@ -11,7 +11,8 @@
     "./workspace": "./src/workspace.ts",
     "./secrets": "./src/secrets.ts",
     "./audit": "./src/audit.ts",
-    "./marketplace": "./src/marketplace.ts"
+    "./marketplace": "./src/marketplace.ts",
+    "./skill-learn": "./src/skill-learn.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

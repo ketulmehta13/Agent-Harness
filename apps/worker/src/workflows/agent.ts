@@ -355,7 +355,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         system = systemPrompt(sbx.description, config.instructions, config.skills);
         // Memory is read once per run, into the first message: stable for the prompt cache.
         const memory = await db.recallMemory({ userId: req.userId, task: req.task });
-        transcript = { first: firstMessage(req.task, req.context, startedAt, memory, routine), history: [] };
+        transcript = { first: firstMessage(req.task, req.context, startedAt, memory, routine, config.suggestedSkills), history: [] };
         if (fork) {
           // A fork resumes the source's conversation at the fork point; counters pick up from there.
           step = fork.step;

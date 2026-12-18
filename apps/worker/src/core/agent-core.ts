@@ -54,9 +54,13 @@ When the task is done, send the result with send_to_user, then reply with a shor
 export const ROUTINE_NOTE =
   "This is a scheduled routine: nobody is watching this run. Send at most ONE message with send_to_user, and only if something needs the user's attention or they asked for a result. If there is nothing worth reporting, finish without calling send_to_user.";
 
-export function firstMessage(task: string, context: unknown, nowMs: number, memory?: MemorySnapshot, routine = false): string {
+export function firstMessage(task: string, context: unknown, nowMs: number, memory?: MemorySnapshot, routine = false, suggested: SkillInfo[] = []): string {
   const parts = [`Task:\n${task}`];
   if (routine) parts.push(ROUTINE_NOTE);
+  // Skills learned from similar runs (feature 21). In the first message, fixed for the run: the cached prefix stays stable.
+  if (suggested.length) {
+    parts.push(`Skills that match this task:\n${suggested.map((s) => `- ${s.name}: ${s.description}`).join("\n")}\nRead the best fit with read_skill before you start, and follow it where it applies.`);
+  }
   const remembered = memory && memoryBlock(memory);
   if (remembered) parts.push(remembered);
   if (context !== undefined) {

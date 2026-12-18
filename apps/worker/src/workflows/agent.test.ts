@@ -643,6 +643,21 @@ describe("agentWorkflow", () => {
       expect(api.log.llmInputs[0]![0]).toMatchObject({ content: expect.not.stringContaining("scheduled routine") });
     }, 60_000);
 
+    it("names the skills that match the task in the first message (learned skills guide the run); none, no note", async () => {
+      const skill = { name: "fix-python-tests", description: "Learned from a run: fix the failing tests in a python repo" };
+      const guided = fakes([final()], { config: { skills: [skill], suggestedSkills: [skill] } });
+      await run(guided.acts, "skill-hint");
+      const first = (guided.log.llmInputs[0]![0] as { content: string }).content;
+      expect(first).toContain("Skills that match this task:\n- fix-python-tests: Learned from a run");
+      expect(first).toContain("read_skill");
+      // Before the time stamp, so the line is part of the stable first message.
+      expect(first.indexOf("Skills that match")).toBeLessThan(first.indexOf("Current time:"));
+
+      const plain = fakes([final()], { config: { skills: [skill] } });
+      await run(plain.acts, "skill-none");
+      expect(plain.log.llmInputs[0]![0]).toMatchObject({ content: expect.not.stringContaining("Skills that match") });
+    }, 60_000);
+
     it("sends at most one message: a second send_to_user is not run and the model is told why", async () => {
       const { acts, log } = fakes([send(1), send(2), final()]);
       const { result } = await run(acts, "sched-once", undefined, startCron);
