@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAgents } from "@/hooks/queries";
 import { useActiveWorkspace } from "@/hooks/workspaces";
 import type { Agent } from "@/lib/api";
-import { timeAgo } from "@/lib/format";
+import { timeAgo, plural } from "@/lib/format";
 
 export default function AgentsPage() {
   const agents = useAgents();
@@ -63,9 +63,9 @@ export default function AgentsPage() {
                 <p className="line-clamp-2 text-muted-foreground">{a.systemPrompt || "No system prompt"}</p>
                 <div className="mt-auto flex flex-wrap gap-1.5">
                   <Pill className="font-mono">{a.model ?? "default model"}</Pill>
-                  <Pill>{a.maxSteps} steps</Pill>
-                  <Pill>{a.tools.length ? `${a.tools.length} tools` : "all tools"}</Pill>
-                  {a.allowOut.length > 0 && <Pill>{a.allowOut.length} hosts</Pill>}
+                  <Pill>{plural(a.maxSteps, "step")}</Pill>
+                  <Pill>{a.tools.length ? plural(a.tools.length, "tool") : "all tools"}</Pill>
+                  {a.allowOut.length > 0 && <Pill>{plural(a.allowOut.length, "host")}</Pill>}
                 </div>
               </button>
             </li>

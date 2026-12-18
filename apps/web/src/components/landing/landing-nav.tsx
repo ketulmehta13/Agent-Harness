@@ -4,6 +4,7 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 const LINKS = [
   { href: "#how-it-works", label: "How it works" },
@@ -15,7 +16,7 @@ export function LandingNav() {
   const session = useSession();
   return (
     <header className="sticky top-0 z-40 border-b border-transparent bg-background/70 backdrop-blur-md supports-[backdrop-filter]:bg-background/55">
-      <nav aria-label="Main" className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 sm:gap-6 px-5 lg:px-8">
+      <nav aria-label="Main" className="mx-auto flex h-16 w-full max-w-6xl items-center gap-3 px-4 sm:gap-6 sm:px-5 lg:px-8">
         <Link href="/" aria-label="Agent Harness home" className="rounded-md">
           <Logo className="whitespace-nowrap" />
         </Link>
@@ -37,7 +38,7 @@ export function LandingNav() {
             </Link>
           ) : (
             <>
-              <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm", className: "hidden sm:inline-flex" })}>
+              <Link href="/login" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "hidden sm:inline-flex")}>
                 Sign in
               </Link>
               <Link href="/register" className={buttonVariants({ size: "sm" })}>

@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 function Section({ id, title, description, children }: { id?: string; title: string; description: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-20 surface grid gap-4 p-5 md:grid-cols-[14rem_1fr] animate-in-up">
+    <section id={id} className="scroll-mt-20 surface grid gap-4 p-5 lg:grid-cols-[14rem_minmax(0,1fr)] animate-in-up">
       <div className="space-y-1">
         <h2 className="font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">{description}</p>

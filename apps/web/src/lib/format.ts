@@ -24,6 +24,9 @@ export function timeAgo(iso: string, now = Date.now()): string {
 }
 
 /** Run ids are long (Temporal UUIDs / cuids): show the head in tables, the full id in headers. */
+/** "1 tool", "3 tools". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export const shortId = (id: string) => (id.length > 12 ? `${id.slice(0, 8)}…` : id);
 
 /** Tool output reaches the model wrapped as untrusted content; the UI shows the inner text. */

@@ -2,6 +2,7 @@
 // Invite link landing (feature 16): shows which workspace and role, then joins it. Signed-out visitors
 // are sent to log in first and come back here (the (app) layout remembers the path).
 import { Users } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,14 @@ export default function InvitePage() {
   let body: React.ReactNode;
   if (preview.isLoading) body = <Skeleton className="h-24" />;
   else if (!preview.data)
-    body = <p className="text-muted-foreground">{preview.error instanceof ApiError && preview.error.status === 404 ? "This invite link isn't valid." : "Couldn't load this invite."}</p>;
+    body = (
+      <div className="space-y-3">
+        <p className="text-muted-foreground">{preview.error instanceof ApiError && preview.error.status === 404 ? "This invite link isn't valid. Ask for a new one." : "Couldn't load this invite."}</p>
+        <Link href="/runs" className="text-sm text-primary underline-offset-4 hover:underline">
+          Go to your runs
+        </Link>
+      </div>
+    );
   else {
     const i = preview.data;
     const wrongAccount = session?.email.toLowerCase() !== i.email;

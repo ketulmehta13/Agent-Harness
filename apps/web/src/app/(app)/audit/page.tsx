@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { timeAgo } from "@/lib/format";
 import { useActiveWorkspace, useMembers } from "@/hooks/workspaces";
 import { api } from "@/lib/api";
 
@@ -187,7 +188,7 @@ export default function AuditPage() {
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>
-                <TableHead>Who</TableHead>
+                <TableHead className="hidden sm:table-cell">Who</TableHead>
                 <TableHead className="w-full">What</TableHead>
                 <TableHead className="hidden md:table-cell">Run</TableHead>
               </TableRow>
@@ -196,15 +197,20 @@ export default function AuditPage() {
               {items.map((e) => (
                 <TableRow key={e.id}>
                   <TableCell className="whitespace-nowrap text-xs text-muted-foreground" title={new Date(e.createdAt).toISOString()}>
-                    {new Date(e.createdAt).toLocaleString()}
+                    {/* Phones: relative time, so "What" keeps the width; the exact time is in the tooltip. */}
+                    <span className="sm:hidden">{timeAgo(e.createdAt)}</span>
+                    <span className="hidden sm:inline">{new Date(e.createdAt).toLocaleString()}</span>
                   </TableCell>
-                  <TableCell className="max-w-48 truncate text-sm">
+                  <TableCell className="hidden max-w-48 truncate text-sm sm:table-cell">
                     {e.actorType === "system" ? <span className="text-muted-foreground">Harness</span> : (e.actorEmail ?? e.actorId)}
                   </TableCell>
                   <TableCell className="max-w-0">
                     <span className="block font-medium">{auditLabel(e.action)}</span>
                     <span className="block truncate text-xs text-muted-foreground" title={detail(e)}>
                       {detail(e)}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground sm:hidden">
+                      {e.actorType === "system" ? "Harness" : (e.actorEmail ?? e.actorId)}
                     </span>
                   </TableCell>
                   <TableCell className="hidden whitespace-nowrap md:table-cell">

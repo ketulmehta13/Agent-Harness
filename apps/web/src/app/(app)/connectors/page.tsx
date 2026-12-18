@@ -11,6 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgents, useConnectorActions, useConnectors } from "@/hooks/queries";
 import type { Connector } from "@/lib/api";
+import { plural } from "@/lib/format";
 
 const RISK_LABEL = { safe: "no checks", review: "reviewed", irreversible: "needs approval" } as const;
 
@@ -78,7 +79,7 @@ export default function ConnectorsPage() {
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <Pill>{c.allowedTools.length ? `${c.allowedTools.length} tools` : "no tools picked"}</Pill>
+                <Pill>{c.allowedTools.length ? plural(c.allowedTools.length, "tool") : "no tools picked"}</Pill>
                 <Pill>{RISK_LABEL[c.risk]}</Pill>
                 <Pill>{c.agentId ? `agent: ${agentName(c.agentId)}` : "all runs"}</Pill>
                 {c.authEnv && !c.tokenSet && <Pill className="bg-warning/15 text-warning">{c.authEnv} not set</Pill>}

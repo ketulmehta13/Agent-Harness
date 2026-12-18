@@ -7,7 +7,7 @@ import { ArrowUpLeft, Network } from "lucide-react";
 import Link from "next/link";
 import { StatusDot, StatusLabel } from "@/components/status";
 import { api } from "@/lib/api";
-import { formatCost } from "@/lib/format";
+import { formatCost, plural } from "@/lib/format";
 
 type Helper = { id: string; task: string; status: RunStatus; costUsd: number; steps: number; group: string | null };
 type Tree = { parent: { id: string; task: string; status: RunStatus } | null; items: Helper[] };
@@ -62,7 +62,7 @@ export function RunTree({ runId, live }: { runId: string; live: boolean }) {
                 <li key={h.id}>
                   <Link href={`/runs/${h.id}`} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted/60">
                     <span className="min-w-0 flex-1 truncate">{title(h.task)}</span>
-                    <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{h.steps} steps</span>
+                    <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{plural(h.steps, "step")}</span>
                     <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">{formatCost(h.costUsd)}</span>
                     <span className="shrink-0 text-xs">
                       <StatusLabel status={h.status} />

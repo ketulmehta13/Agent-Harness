@@ -33,7 +33,9 @@ export function Timeline({ items, running, onFork, forkUpTo = 0 }: Props) {
               <button
                 type="button"
                 onClick={() => onFork(step)}
-                className="absolute right-1 top-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground opacity-100 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/step:opacity-100"
+                // Phones: its own line under the step (no hover, and an overlay would cover the duration).
+                // Wider screens: shown on hover over the row's top-right corner, on the card colour.
+                className="ml-auto mt-1 flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 sm:absolute sm:right-1 sm:top-1.5 sm:mt-0 sm:bg-card sm:opacity-0 sm:shadow-sm sm:group-hover/step:opacity-100"
                 title={`Start a new run that redoes step ${step}`}
               >
                 <GitBranch className="size-3" />

@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useListing, useMarketplaceActions, type ListingDetail } from "@/hooks/marketplace";
 import { useActiveWorkspace } from "@/hooks/workspaces";
-import { timeAgo } from "@/lib/format";
+import { timeAgo, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function Stars({ value, count }: { value: number | null; count: number }) {
@@ -63,8 +63,8 @@ function Preview({ kind, snapshot }: { kind: string; snapshot: Record<string, un
       {agent && (
         <div className="flex flex-wrap gap-1.5">
           <Pill className="font-mono">{agent.model ?? "default model"}</Pill>
-          {agent.maxSteps !== undefined && <Pill>{agent.maxSteps} steps</Pill>}
-          <Pill>{agent.tools?.length ? `${agent.tools.length} tools` : "all tools"}</Pill>
+          {agent.maxSteps !== undefined && <Pill>{plural(agent.maxSteps, "step")}</Pill>}
+          <Pill>{agent.tools?.length ? plural(agent.tools.length, "tool") : "all tools"}</Pill>
           <Pill>{agent.allowOut?.length ? `network: ${agent.allowOut.join(", ")}` : "no network"}</Pill>
         </div>
       )}
