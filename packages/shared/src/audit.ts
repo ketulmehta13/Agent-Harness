@@ -32,6 +32,8 @@ export const AUDIT_ACTIONS = {
     "llm_key.delete": "Removed an LLM key",
     "workspace.create": "Created a workspace",
     "workspace.rename": "Renamed the workspace",
+    "voice_key.create": "Created a voice key",
+    "voice_key.revoke": "Revoked a voice key",
   },
   secret: {
     "secret.set": "Saved a secret",

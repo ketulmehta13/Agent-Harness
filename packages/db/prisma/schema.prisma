@@ -63,6 +63,7 @@ model User {
   memberships      Membership[]
   listings         Listing[]
   listingRatings   ListingRating[]
+  voiceKeys        VoiceKey[]
 }
 
 /// A team space (feature 16). Agents, runs, templates and secrets belong to one. Every user has a personal
@@ -78,6 +79,26 @@ model Workspace {
   runs        Run[]
   templates   Template[]
   secrets     Secret[]
+  voiceKeys   VoiceKey[]
+}
+
+/// A key for a voice assistant (feature 24, e.g. the owner's Jarvis): accepted on /voice routes only, acting as
+/// its user in one workspace with that user's current role there. Only the SHA-256 of the key is stored (the
+/// key is 256 random bits, so a fast hash is enough); the key itself is shown once, when created.
+model VoiceKey {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  hash        String    @unique
+  /// The key's first characters, to tell keys apart in the list.
+  prefix      String
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
 }
 
 /// A workspace secret (feature 17): an env var value a tool may ask for, e.g. GITHUB_TOKEN. Only AES-256-GCM

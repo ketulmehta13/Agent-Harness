@@ -19,6 +19,7 @@ import { auditRoutes } from "./routes/audit.js";
 import { marketplaceRoutes } from "./routes/marketplace.js";
 import { templateRoutes } from "./routes/templates.js";
 import { usageRoutes } from "./routes/usage.js";
+import { voiceAuth, voiceRoutes } from "./routes/voice.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 
 /** Builds the control-plane app. No listening and no connections here: index.ts owns those, tests pass fakes. */
@@ -62,6 +63,8 @@ export function createApp(deps: AppDeps): Express {
   app.use("/secrets", auth, secretRoutes(deps));
   app.use("/audit", auth, auditRoutes(deps));
   app.use("/marketplace", auth, marketplaceRoutes(deps));
+  // The /voice page (JWT) and an outside voice assistant (a voice key, accepted here only).
+  app.use("/voice", voiceAuth(deps), voiceRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

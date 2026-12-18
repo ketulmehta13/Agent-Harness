@@ -1,5 +1,5 @@
 "use client";
-import { Bot, Brain, CalendarClock, Inbox, LayoutTemplate, PlayCircle, Plug, ScrollText, Settings, Store } from "lucide-react";
+import { Bot, Brain, CalendarClock, Inbox, LayoutTemplate, Mic, PlayCircle, Plug, ScrollText, Settings, Store } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,7 @@ export const NAV = [
   { href: "/templates", label: "Templates", icon: LayoutTemplate },
   { href: "/marketplace", label: "Marketplace", icon: Store },
   { href: "/messages", label: "Messages", icon: Inbox },
+  { href: "/voice", label: "Voice", icon: Mic },
   { href: "/agents", label: "Agents", icon: Bot },
   { href: "/connectors", label: "Connectors", icon: Plug },
   { href: "/memory", label: "Memory", icon: Brain },

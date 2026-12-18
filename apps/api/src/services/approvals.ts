@@ -3,7 +3,7 @@ import { conflict, notFound } from "../lib/http.js";
 import type { RunControl } from "./control.js";
 import { failIfLost } from "./reconcile.js";
 
-export type DecidedVia = "web" | "telegram";
+export type DecidedVia = "web" | "telegram" | "voice";
 
 /**
  * Answers one approval of a run the caller already owns. Shared by the dashboard and Telegram, so both
