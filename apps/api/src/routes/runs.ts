@@ -204,6 +204,28 @@ export function runRoutes(deps: AppDeps): Router {
     res.json({ ...((await failIfLost(db, control, run)) ? await load() : run), yourRole: role });
   });
 
+  // The run tree (feature 22): helpers this run started (spawn_helper, delegate_parallel), and its own parent.
+  // Helpers are one level deep (they can't delegate), so no recursion. Access follows the parent run.
+  r.get("/:id/helpers", async (req, res) => {
+    const { run } = await runAccess(db, userId(res), req.params.id!, "viewer");
+    const rows = await db.run.findMany({
+      where: { parentRunId: run.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 50,
+      select: { id: true, task: true, status: true, costUsd: true, createdAt: true, finishedAt: true, idempotencyKey: true, _count: { select: { steps: true } } },
+    });
+    const parent = run.parentRunId ? await db.run.findUnique({ where: { id: run.parentRunId }, select: { id: true, task: true, status: true } }) : null;
+    res.json({
+      parent,
+      items: rows.map(({ _count, idempotencyKey, ...h }) => ({
+        ...h,
+        steps: _count.steps,
+        // delegate_parallel children have keys "...:helper:<step>.<part>": the part groups them on the page.
+        group: /:helper:(\d+)\.\d+$/.exec(idempotencyKey)?.[1] ?? null,
+      })),
+    });
+  });
+
   r.get("/:id/stream", streamRun(deps));
 
   r.post("/:id/messages", async (req, res) => {

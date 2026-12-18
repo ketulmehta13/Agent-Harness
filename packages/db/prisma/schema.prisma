@@ -288,6 +288,8 @@ model Run {
   @@index([workspaceId, createdAt])
   @@index([status])
   @@index([workflowId])
+  /// The run tree (feature 22): a run page lists its helpers.
+  @@index([parentRunId])
 }
 
 /// A file in or out of a run. Bytes live on the server's disk (ARTIFACTS_DIR) under storageKey.

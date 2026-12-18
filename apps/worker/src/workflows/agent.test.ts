@@ -871,6 +871,72 @@ describe("agentWorkflow", () => {
     }, 60_000);
   });
 
+  describe("multi-agent orchestration (delegate_parallel)", () => {
+    const parts = [
+      { title: "Part A", task: "count the words in a.txt" },
+      { title: "Part B", task: "count the words in b.txt" },
+      { title: "Part C", task: "count the words in c.txt" },
+    ];
+    /** Helpers answer by their part; the parent follows its script. Tracks how many helpers think at once. */
+    function orchestrated(parent: LLMReply[], config: Partial<RunConfig> = {}) {
+      const f = fakes(parent, { config });
+      const scripted = f.acts.callLLM;
+      let inFlight = 0;
+      const stats = { maxInFlight: 0, helperTasks: [] as string[] };
+      f.acts.callLLM = async (input) => {
+        const first = (input.messages[0] as { content: string }).content;
+        const k = /You are helper (\d+) of/.exec(first)?.[1];
+        if (!k) return scripted(input);
+        stats.helperTasks.push(first);
+        inFlight++;
+        stats.maxInFlight = Math.max(stats.maxInFlight, inFlight);
+        await sleep(300); // long enough that helpers started together overlap
+        inFlight--;
+        return final(`part ${k}: ${Number(k) * 10} words`);
+      };
+      return { ...f, stats };
+    }
+
+    it("a 3-part task runs 3 helpers in parallel and the parent merges their reports", async () => {
+      const { acts, log, stats } = orchestrated([reply([{ id: "d1", name: "delegate_parallel", input: { subtasks: parts } }]), final("A 10, B 20, C 30 words")]);
+      const { result } = await run(acts, "wf-parallel");
+
+      expect(result).toMatchObject({ status: "COMPLETED", finalText: "A 10, B 20, C 30 words" });
+      expect(stats.maxInFlight).toBe(3);
+      // One child run per part, each a helper of the parent with a deterministic key; one sandbox (shared).
+      const parentRunId = log.started[0]!.runId;
+      const children = log.started.slice(1);
+      expect(children.map((c) => c.req.idempotencyKey).sort()).toEqual(["k:helper:1.1", "k:helper:1.2", "k:helper:1.3"]);
+      expect(children.every((c) => c.parentRunId === parentRunId)).toBe(true);
+      expect(log.sandboxes).toHaveLength(1);
+      // Each helper got only its own part, and a note to keep its files apart.
+      expect(stats.helperTasks.find((t) => t.includes("a.txt"))).toContain("./helper-1/");
+      expect(stats.helperTasks.find((t) => t.includes("a.txt"))).not.toContain("b.txt");
+      // The parent got every report, labelled and wrapped as untrusted data, in one tool result.
+      const merged = lastToolOutput(log.llmInputs.find((m) => m.at(-1)?.role === "tool" && lastToolOutput(m).includes("helpers completed"))!);
+      expect(merged).toContain("3 of 3 helpers completed");
+      expect(merged).toContain('## 2. Part B (completed)\n<untrusted_content source="helper-2">\npart 2: 20 words\n</untrusted_content>');
+      expect(merged.length).toBeLessThan(10_000);
+      // Helper costs count in the parent's budget: parent 2 calls + 3 helpers.
+      expect(result.costUsd).toBeCloseTo(0.05);
+      expect(log.events.some((e) => e.type === "message" && e.text.startsWith("3 helpers planned, 3 at a time"))).toBe(true);
+    }, 60_000);
+
+    it("keeps to the concurrency limit, and refuses a plan that isn't 2-6 complete parts", async () => {
+      const four = [...parts, { title: "Part D", task: "count the words in d.txt" }];
+      const limited = orchestrated([reply([{ id: "d1", name: "delegate_parallel", input: { subtasks: four } }]), final("ok")], { parallelHelpers: 2 });
+      const r = await run(limited.acts, "wf-parallel-limit");
+      expect(r.result.status).toBe("COMPLETED");
+      expect(limited.stats.maxInFlight).toBe(2);
+      expect(limited.stats.helperTasks).toHaveLength(4);
+
+      const bad = orchestrated([reply([{ id: "d1", name: "delegate_parallel", input: { subtasks: [parts[0]] } }]), final("ok")]);
+      await run(bad.acts, "wf-parallel-bad");
+      expect(bad.log.started).toHaveLength(1); // no helper started
+      expect(lastToolOutput(bad.log.llmInputs[1]!)).toMatch(/Invalid input for delegate_parallel/);
+    }, 60_000);
+  });
+
   describe("context compaction", () => {
     it("compacts past the threshold and continues as new without losing progress", async () => {
       let handle: Handle | undefined;

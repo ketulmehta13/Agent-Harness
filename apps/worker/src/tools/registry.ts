@@ -5,6 +5,7 @@ import { makeGetToolDetails } from "./get-tool-details.js";
 import { memorySearchTool, readSkillTool, scratchpadTool } from "./memory-tools.js";
 import { sendToUserTool } from "./send-to-user.js";
 import { spawnHelperTool } from "./spawn-helper.js";
+import { delegateParallelTool } from "./delegate-parallel.js";
 import { gitCommitTool } from "./git-commit.js";
 import { gitPushTool } from "./git-push.js";
 import { readFileTool } from "./read-file.js";
@@ -21,7 +22,8 @@ export { toToolSchema, toToolStub };
 export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitCommitTool, gitPushTool, listSecretsTool, bashWithSecretsTool] as AnyTool[];
 
 /** Harness tools offered to every run (not agent-selectable): memory, skills, delegation, output. */
-const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool, sendToUserTool] as AnyTool[];
+// delegate_parallel last: appended, so the cached head of the tool list is unchanged.
+const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool, sendToUserTool, delegateParallelTool] as AnyTool[];
 
 /** Harness meta-tool, offered to every run: the full schemas behind the name-only tool list. */
 export const getToolDetailsTool = makeGetToolDetails([...defaultTools, ...memoryTools]) as AnyTool;

@@ -6,7 +6,7 @@ const agent = { systemPrompt: "  Be brief.  ", model: "m-1", tools: ["bash", "re
 describe("runConfig", () => {
   it("without an agent: every tool, default steps, env allowlist (no override)", () => {
     const c = runConfig(null, { APPROVAL_TIMEOUT_MINUTES: "2", BLOCKED_TOOLS: "git_push" });
-    expect(c.tools).toEqual(["bash", "read_file", "write_file", "git_commit", "git_push", "list_secrets", "bash_with_secrets", "get_tool_details", "memory_search", "scratchpad", "read_skill", "spawn_helper", "send_to_user"]);
+    expect(c.tools).toEqual(["bash", "read_file", "write_file", "git_commit", "git_push", "list_secrets", "bash_with_secrets", "get_tool_details", "memory_search", "scratchpad", "read_skill", "spawn_helper", "send_to_user", "delegate_parallel"]);
     expect(c.policy.risks.get_tool_details).toBe("safe");
     expect(c.policy.blocked).toEqual(["git_push"]);
     expect(c.maxSteps).toBe(30);
@@ -24,7 +24,7 @@ describe("runConfig", () => {
 
   it("an agent with no tools listed gets them all; an empty allowlist means no network", () => {
     const c = runConfig({ ...agent, tools: [], allowOut: [], model: null, systemPrompt: "" }, {});
-    expect(c.tools).toHaveLength(13);
+    expect(c.tools).toHaveLength(14);
     expect(c.allowOut).toEqual([]);
     expect(c).not.toHaveProperty("instructions");
   });
@@ -42,5 +42,14 @@ describe("runConfig", () => {
 
   it("rejects a bad approval timeout", () => {
     expect(() => runConfig(null, { APPROVAL_TIMEOUT_MINUTES: "0" })).toThrow(/positive/);
+  });
+});
+
+describe("runConfig: parallel helpers (delegate_parallel)", () => {
+  it("defaults to 3 at a time, takes PARALLEL_HELPERS, never more than 6, refuses nonsense", () => {
+    expect(runConfig(null, {}).parallelHelpers).toBe(3);
+    expect(runConfig(null, { PARALLEL_HELPERS: "2" }).parallelHelpers).toBe(2);
+    expect(runConfig(null, { PARALLEL_HELPERS: "50" }).parallelHelpers).toBe(6);
+    expect(() => runConfig(null, { PARALLEL_HELPERS: "0" })).toThrow(/PARALLEL_HELPERS/);
   });
 });

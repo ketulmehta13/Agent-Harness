@@ -16,6 +16,7 @@ import { LiveView } from "@/components/runs/live-view";
 import { MessagesPanel } from "@/components/runs/messages-panel";
 import { RunDownloads } from "@/components/runs/run-downloads";
 import { RunHeader } from "@/components/runs/run-header";
+import { RunTree } from "@/components/runs/run-tree";
 import { SaveSkillDialog } from "@/components/runs/save-skill-dialog";
 import { TerminalPanel } from "@/components/runs/terminal-panel";
 import { Timeline } from "@/components/runs/timeline";
@@ -192,6 +193,7 @@ export default function RunPage() {
         </p>
       )}
       {data.error && status === "FAILED" && <p className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-danger">{data.error}</p>}
+      <RunTree runId={data.id} live={active} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-label="Steps" className="min-w-0">

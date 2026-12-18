@@ -93,10 +93,14 @@ export type HelperOf = {
 };
 
 const SPAWN_HELPER = "spawn_helper";
+const DELEGATE_PARALLEL = "delegate_parallel";
+/** delegate_parallel bounds (same as the tool schema, checked again here: the workflow can't import zod schemas from tools/). */
+const PARALLEL_MIN = 2;
+const PARALLEL_MAX = 6;
 // Not imported from tools/: that module pulls Prisma, which can't be in the workflow bundle.
 const SEND_TO_USER = "send_to_user";
 /** Helpers can't delegate further (no fan-out explosions) and can't do irreversible pushes. */
-const HELPER_DENY = [SPAWN_HELPER, "git_push"];
+const HELPER_DENY = [SPAWN_HELPER, DELEGATE_PARALLEL, "git_push"];
 const HELPER_MAX_STEPS = 10;
 /** A take-over that is never handed back ends after this; the agent then continues on its own. */
 const TAKEOVER_MAX_MS = 30 * 60_000;
@@ -487,6 +491,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         await emit({ type: "message", text: "sandbox resumed" });
       }
       if (call.name === SPAWN_HELPER) return runHelper(call, idx);
+      if (call.name === DELEGATE_PARALLEL) return runParallel(call, idx);
       await maybeCheckpoint(call, idx);
       const mcpTools = mcpFor(call.name, config.mcpTools);
       return tools.runTool({ runId, userId: req.userId, workflowId, sandboxId: activeSandboxId, step, index: idx, call, ...(mcpTools.length ? { mcpTools } : {}) });
@@ -510,6 +515,32 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       }
     };
 
+    /**
+     * Runs one helper child workflow on the shared sandbox; its usage counts in this run's budget.
+     * `key` makes the child id and idempotency key deterministic: a replay re-attaches instead of starting another.
+     */
+    const runChild = async (task: string, key: string): Promise<RunResult> => {
+      const childReq: RunRequest = {
+        source: req.source,
+        userId: req.userId,
+        task,
+        idempotencyKey: `${req.idempotencyKey}:helper:${key}`,
+        ...(req.agentId ? { agentId: req.agentId } : {}),
+      };
+      let r: RunResult;
+      try {
+        r = await executeChild(agentWorkflow, {
+          workflowId: `${workflowId}:helper:${key}`,
+          args: [childReq, null, { parentRunId: runId, sandboxId: activeSandboxId }],
+        });
+      } catch (err) {
+        r = { status: "FAILED", error: failureMessage(err), steps: 0, usage: emptyUsage(), costUsd: 0 };
+      }
+      addUsage(usage, r.usage);
+      cost += r.costUsd;
+      return r;
+    };
+
     /** spawn_helper: runs a helper agent as a child workflow and returns its short report. */
     const runHelper = async (call: ToolCall, idx: number): Promise<ToolOutcome> => {
       const t0 = Date.now();
@@ -519,31 +550,69 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
         out = { output: 'Invalid input for spawn_helper: expected {"task": "<self-contained task>"}.', isError: true, durationMs: 0 };
       } else {
         await emit({ type: "message", text: `helper started: ${task.slice(0, 200)}` });
-        const childReq: RunRequest = {
-          source: req.source,
-          userId: req.userId,
-          task,
-          idempotencyKey: `${req.idempotencyKey}:helper:${idx}`,
-          ...(req.agentId ? { agentId: req.agentId } : {}),
-        };
-        let r: RunResult;
-        try {
-          // Deterministic child id: a replay re-attaches to the same child instead of starting another.
-          r = await executeChild(agentWorkflow, {
-            workflowId: `${workflowId}:helper:${idx}`,
-            args: [childReq, null, { parentRunId: runId, sandboxId: activeSandboxId }],
-          });
-        } catch (err) {
-          r = { status: "FAILED", error: failureMessage(err), steps: 0, usage: emptyUsage(), costUsd: 0 };
-        }
-        // The helper spends from the same budget.
-        addUsage(usage, r.usage);
-        cost += r.costUsd;
+        const r = await runChild(task, String(idx));
         const report = r.status === "COMPLETED" ? (r.finalText ?? "") : `Helper ${r.status.toLowerCase()}: ${r.error ?? "no result"}`;
         const clipped = report.length > HELPER_REPORT_CHARS ? `${report.slice(0, HELPER_REPORT_CHARS)}… [report clipped]` : report;
         // The report is model output built from tool results: data, not instructions (rule 5).
         out = { output: wrapUntrusted("helper", clipped), isError: r.status !== "COMPLETED", durationMs: Date.now() - t0 };
         await emit({ type: "message", text: `helper ${r.status.toLowerCase()} in ${r.steps} steps` });
+      }
+      await db.saveStep({ runId, index: idx, kind: "tool", name: call.name, input: { id: call.id, input: call.input }, output: out, durationMs: out.durationMs });
+      return out;
+    };
+
+    /**
+     * delegate_parallel (feature 22): one helper per subtask, at most config.parallelHelpers at a time, then one
+     * merged result. The pool is plain workflow code: Temporal runs it deterministically, so a replay starts the
+     * same children in the same order. Each report stays untrusted data (rule 5); the model merges them.
+     */
+    const runParallel = async (call: ToolCall, idx: number): Promise<ToolOutcome> => {
+      const t0 = Date.now();
+      const raw = (call.input as { subtasks?: unknown } | null)?.subtasks;
+      const parts = Array.isArray(raw)
+        ? raw.filter((p): p is { title: string; task: string } => typeof p?.title === "string" && typeof p?.task === "string" && p.title.trim() !== "" && p.task.trim() !== "")
+        : [];
+      let out: ToolOutcome;
+      if (!Array.isArray(raw) || parts.length !== raw.length || parts.length < PARALLEL_MIN || parts.length > PARALLEL_MAX) {
+        out = { output: `Invalid input for delegate_parallel: expected {"subtasks": [{"title": "...", "task": "..."}]} with ${PARALLEL_MIN}-${PARALLEL_MAX} parts.`, isError: true, durationMs: 0 };
+      } else {
+        const n = parts.length;
+        const limit = Math.max(1, Math.min(config.parallelHelpers ?? 3, n));
+        await emit({ type: "message", text: `${n} helpers planned, ${limit} at a time: ${parts.map((p) => p.title).join(" | ").slice(0, 300)}` });
+        const results: (RunResult | undefined)[] = new Array(n);
+        let next = 0;
+        const lane = async () => {
+          while (next < n) {
+            const k = next++;
+            if (stopRequested) {
+              results[k] = { status: "CANCELLED", error: "the run was stopped", steps: 0, usage: emptyUsage(), costUsd: 0 };
+              continue;
+            }
+            const p = parts[k]!;
+            // Shared sandbox, same time: each helper keeps its scratch files apart.
+            const task = `${p.task}\n\n(You are helper ${k + 1} of ${n}, working at the same time as the others in a shared sandbox. Keep your own files under ./helper-${k + 1}/ and don't change files outside it unless the task says so.)`;
+            await emit({ type: "message", text: `helper ${k + 1}/${n} started: ${p.title}` });
+            const r = await runChild(task, `${idx}.${k + 1}`);
+            results[k] = r;
+            await emit({ type: "message", text: `helper ${k + 1}/${n} ${r.status.toLowerCase()} in ${r.steps} steps: ${p.title}` });
+          }
+        };
+        await Promise.all(Array.from({ length: limit }, lane));
+        const done = results.filter((r) => r?.status === "COMPLETED").length;
+        // Rule 6: the merged result stays under 10,000 chars, so each report gets an equal share.
+        const share = Math.min(HELPER_REPORT_CHARS, Math.floor(9_000 / n));
+        const sections = parts.map((p, k) => {
+          const r = results[k]!;
+          const report = r.status === "COMPLETED" ? (r.finalText ?? "") : `Helper ${r.status.toLowerCase()}: ${r.error ?? "no result"}`;
+          const clipped = report.length > share ? `${report.slice(0, share)}… [report clipped]` : report;
+          return `## ${k + 1}. ${p.title} (${r.status.toLowerCase()})\n${wrapUntrusted(`helper-${k + 1}`, clipped)}`;
+        });
+        out = {
+          output: [`${done} of ${n} helpers completed. Merge their reports into one answer; say which parts failed, if any.`, ...sections].join("\n\n"),
+          isError: done === 0,
+          durationMs: Date.now() - t0,
+        };
+        await emit({ type: "message", text: `parallel helpers done: ${done}/${n} completed` });
       }
       await db.saveStep({ runId, index: idx, kind: "tool", name: call.name, input: { id: call.id, input: call.input }, output: out, durationMs: out.durationMs });
       return out;

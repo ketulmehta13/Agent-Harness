@@ -34,6 +34,8 @@ export type RunConfig = {
   skills?: SkillInfo[];
   /** Skills that match the task (feature 21): named in the first message so the agent reads them first. */
   suggestedSkills?: SkillInfo[];
+  /** delegate_parallel: how many helpers run at the same time (PARALLEL_HELPERS, 1-6, default 3). */
+  parallelHelpers?: number;
   /** Threads: pause the sandbox after this long without a message (SANDBOX_IDLE_MINUTES). */
   idlePauseMs: number;
   /** Threads: end the run after this long without a message (THREAD_TTL_HOURS). */
@@ -335,6 +337,7 @@ export function runConfig(agent: AgentSettings | null, env: NodeJS.ProcessEnv = 
     },
     maxSteps: agent?.maxSteps ?? DEFAULT_MAX_STEPS,
     tools,
+    parallelHelpers: Math.min(6, Math.floor(positive("PARALLEL_HELPERS", 3))),
     ...(agent?.model ? { model: agent.model } : {}),
     ...(agent?.systemPrompt.trim() ? { instructions: agent.systemPrompt.trim() } : {}),
     ...(agent ? { allowOut: agent.allowOut } : {}),
