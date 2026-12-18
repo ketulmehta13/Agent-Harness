@@ -43,24 +43,26 @@ enum StepKind {
 
 /// A dashboard/API user. Passwords are stored as scrypt hashes, never in plain text.
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
+  id               String          @id @default(cuid())
+  email            String          @unique
+  passwordHash     String
   /// Daily spend cap in USD (UTC day). Null = DAILY_BUDGET_USD from env, or no cap when that is unset too.
-  dailyBudgetUsd Float?
+  dailyBudgetUsd   Float?
   /// Telegram chat that gets this user's notifications (linked with /start <code> to the bot). Null = not linked.
   telegramChatId   String?
   /// One-time code shown in Settings; the bot's /start <code> links the chat. Cleared once used.
-  telegramLinkCode String?  @unique
+  telegramLinkCode String?         @unique
   /// Email notifications to the account address (needs SMTP_URL on the server).
-  notifyEmail      Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  agents       Agent[]
-  connectors   Connector[]
-  artifacts    Artifact[]
-  skills       UserSkill[]
-  llmKeys      LlmKey[]
-  memberships  Membership[]
+  notifyEmail      Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  agents           Agent[]
+  connectors       Connector[]
+  artifacts        Artifact[]
+  skills           UserSkill[]
+  llmKeys          LlmKey[]
+  memberships      Membership[]
+  listings         Listing[]
+  listingRatings   ListingRating[]
 }
 
 /// A team space (feature 16). Agents, runs, templates and secrets belong to one. Every user has a personal
@@ -148,7 +150,7 @@ model LlmKey {
 /// Built-in ones are upserted by the API at startup (apps/api/src/services/templates.ts).
 model Template {
   /// Readable slug, e.g. "fix-failing-tests".
-  id          String   @id
+  id          String     @id
   /// Null = built-in, shown in every workspace; set = this workspace's own template.
   workspaceId String?
   workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -162,34 +164,34 @@ model Template {
   fields      Json
   /// TemplateAgent: systemPrompt, model, tools, maxSteps, allowOut.
   agent       Json
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
   runs        Run[]
 }
 
 model Agent {
-  id           String   @id @default(cuid())
+  id           String      @id @default(cuid())
   userId       String
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// The workspace it belongs to (null only for rows written before feature 16 by tests or scripts).
   workspaceId  String?
-  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace    Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   name         String
   /// Extra instructions appended to the harness system prompt (owner-written, so trusted).
-  systemPrompt String   @default("")
+  systemPrompt String      @default("")
   /// Model override for the configured provider; null = provider default.
   model        String?
   /// Tool names this agent may use. Empty = all tools.
   tools        String[]
-  maxSteps     Int      @default(30)
+  maxSteps     Int         @default(30)
   /// Hosts the sandbox may reach (E2B). Empty = no outbound network.
   allowOut     String[]
   /// Git author for commits this agent makes in its sandbox. Null = agent name / owner's email.
   gitName      String?
   gitEmail     String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
   runs         Run[]
   connectors   Connector[]
 
@@ -224,41 +226,57 @@ model Connector {
 
 model Run {
   /// Temporal's run id for this execution (unique even when a thread reuses its workflowId).
-  id             String    @id @default(cuid())
+  id             String        @id @default(cuid())
   /// Temporal workflow id. Several runs share one when they belong to the same thread.
   workflowId     String
   userId         String
   workspaceId    String?
-  workspace      Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace      Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   agentId        String?
-  agent          Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  /** Started from a task template (its agent settings apply when no agent is picked). */
+  agent          Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  /**
+   * Started from a task template (its agent settings apply when no agent is picked).
+   */
   templateId     String?
-  template       Template? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  template       Template?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
   source         RunSource
   task           String
-  status         RunStatus @default(QUEUED)
+  status         RunStatus     @default(QUEUED)
   // Same key sent twice by a trigger -> same run, never a duplicate.
-  idempotencyKey String    @unique
+  idempotencyKey String        @unique
   threadId       String?
   error          String?
-  /** Final answer text when COMPLETED. */
+  /**
+   * Final answer text when COMPLETED.
+   */
   finalText      String?
-  /** Token usage totals (inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens). */
+  /**
+   * Token usage totals (inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens).
+   */
   usage          Json?
-  costUsd        Float     @default(0)
-  /** Per-run working notes (scratchpad tool). Survives compaction; gone with the run. */
-  scratchpad     String    @default("")
-  /** Runs in the desktop sandbox (virtual screen + browser), so the dashboard can show a live view. */
-  desktop        Boolean   @default(false)
-  /** Forked or replayed from this run. */
+  costUsd        Float         @default(0)
+  /**
+   * Per-run working notes (scratchpad tool). Survives compaction; gone with the run.
+   */
+  scratchpad     String        @default("")
+  /**
+   * Runs in the desktop sandbox (virtual screen + browser), so the dashboard can show a live view.
+   */
+  desktop        Boolean       @default(false)
+  /**
+   * Forked or replayed from this run.
+   */
   forkOfRunId    String?
-  /** The step the fork started at (earlier steps were copied); null for a replay. */
+  /**
+   * The step the fork started at (earlier steps were copied); null for a replay.
+   */
   forkAtStep     Int?
-  /** Set on helper runs (spawn_helper): the run that started this one. */
+  /**
+   * Set on helper runs (spawn_helper): the run that started this one.
+   */
   parentRunId    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
   finishedAt     DateTime?
   steps          Step[]
   approvals      Approval[]
@@ -328,16 +346,18 @@ model Step {
 
 // One human decision on an irreversible tool call. Audit trail: who asked for what, and the outcome.
 model Approval {
-  id        String         @id @default(cuid())
-  runId     String
-  run       Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
-  /** The Step index the tool call would occupy; (runId, stepIndex) makes requestApproval idempotent. */
-  stepIndex Int
-  tool      String
-  input     Json?
-  status    ApprovalStatus @default(PENDING)
-  createdAt DateTime       @default(now())
-  decidedAt DateTime?
+  id         String         @id @default(cuid())
+  runId      String
+  run        Run            @relation(fields: [runId], references: [id], onDelete: Cascade)
+  /**
+   * The Step index the tool call would occupy; (runId, stepIndex) makes requestApproval idempotent.
+   */
+  stepIndex  Int
+  tool       String
+  input      Json?
+  status     ApprovalStatus @default(PENDING)
+  createdAt  DateTime       @default(now())
+  decidedAt  DateTime?
   /// Who answered (user id) and how (web | telegram | voice). Null when it timed out or the run was stopped.
   decidedBy  String?
   decidedVia String?
@@ -353,7 +373,9 @@ model MemoryFact {
   id        String   @id @default(cuid())
   userId    String
   text      String
-  /** Run whose memory pass wrote it (audit). */
+  /**
+   * Run whose memory pass wrote it (audit).
+   */
   runId     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -469,4 +491,61 @@ model AuditEvent {
   @@index([workspaceId, createdAt])
   @@index([workspaceId, action, createdAt])
   @@index([runId])
+}
+
+/// Marketplace (feature 20): an agent or template someone published for every account to copy.
+/// The listing holds the browse data; each published version is an immutable snapshot (ListingVersion).
+/// Snapshots are built from an allow-list of config fields: no ids, owners, git identity, secrets or memory.
+model Listing {
+  id                String           @id @default(cuid())
+  /// agent | template
+  kind              String
+  name              String
+  description       String
+  /// Where it was published from (no FK: the listing outlives a deleted source).
+  sourceWorkspaceId String
+  sourceId          String
+  publisherId       String
+  publisher         User             @relation(fields: [publisherId], references: [id], onDelete: Cascade)
+  latestVersion     String
+  /// Hidden from browsing and copying; earlier copies stay where they are.
+  unlisted          Boolean          @default(false)
+  copies            Int              @default(0)
+  ratingSum         Int              @default(0)
+  ratingCount       Int              @default(0)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  versions          ListingVersion[]
+  ratings           ListingRating[]
+
+  @@unique([kind, sourceId])
+  @@index([unlisted, copies])
+  @@index([publisherId])
+}
+
+model ListingVersion {
+  id        String   @id @default(cuid())
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  /// x.y.z, strictly increasing per listing.
+  version   String
+  notes     String   @default("")
+  /// AgentSnapshot | TemplateSnapshot (packages/shared/src/marketplace.ts).
+  snapshot  Json
+  createdAt DateTime @default(now())
+
+  @@unique([listingId, version])
+}
+
+/// One rating (1 to 5 stars) per account per listing; publishers do not rate their own.
+model ListingRating {
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stars     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([listingId, userId])
 }

@@ -2,11 +2,13 @@
 import { Bot, Plus } from "lucide-react";
 import { useState } from "react";
 import { AgentSheet } from "@/components/agents/agent-sheet";
+import { PublishDialog, type PublishTarget } from "@/components/marketplace/publish-dialog";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { Pill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgents } from "@/hooks/queries";
+import { useActiveWorkspace } from "@/hooks/workspaces";
 import type { Agent } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 
@@ -14,6 +16,13 @@ export default function AgentsPage() {
   const agents = useAgents();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Agent | null>(null);
+  const [publishing, setPublishing] = useState<PublishTarget | null>(null);
+  const { can } = useActiveWorkspace();
+  // Publishing makes the config public, so it is for workspace owners (the API checks too).
+  const onPublish = (a: Agent) => {
+    setOpen(false);
+    setPublishing({ kind: "agent", id: a.id, name: a.name, description: a.systemPrompt.slice(0, 300) });
+  };
   const openFor = (a: Agent | null) => {
     setEditing(a);
     setOpen(true);
@@ -63,7 +72,8 @@ export default function AgentsPage() {
           ))}
         </ul>
       )}
-      <AgentSheet open={open} agent={editing} onOpenChange={setOpen} />
+      <AgentSheet open={open} agent={editing} onOpenChange={setOpen} {...(can("owner") ? { onPublish } : {})} />
+      <PublishDialog target={publishing} onOpenChange={(v) => !v && setPublishing(null)} />
     </>
   );
 }

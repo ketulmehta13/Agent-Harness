@@ -1,5 +1,5 @@
 "use client";
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ const toForm = (a: Agent | null): AgentInput =>
 const splitHosts = (s: string) => s.split(/[\s,]+/).map((h) => h.trim()).filter(Boolean);
 
 /** Create (agent = null) or edit drawer, sliding in from the right. */
-export function AgentSheet({ open, agent, onOpenChange }: { open: boolean; agent: Agent | null; onOpenChange: (v: boolean) => void }) {
+export function AgentSheet({ open, agent, onOpenChange, onPublish }: { open: boolean; agent: Agent | null; onOpenChange: (v: boolean) => void; onPublish?: (a: Agent) => void }) {
   const save = useSaveAgent();
   const [form, setForm] = useState<AgentInput>(EMPTY);
   const [hosts, setHosts] = useState("");
@@ -132,6 +132,12 @@ export function AgentSheet({ open, agent, onOpenChange }: { open: boolean; agent
             </fieldset>
           </div>
           <SheetFooter>
+            {agent && onPublish && (
+              <Button type="button" variant="outline" onClick={() => onPublish(agent)}>
+                <Upload className="size-4" />
+                Publish to marketplace
+              </Button>
+            )}
             <Button type="submit" disabled={!form.name.trim() || save.isPending}>
               {save.isPending && <Loader2 className="size-4 animate-spin" />}
               {agent ? "Save changes" : "Create agent"}

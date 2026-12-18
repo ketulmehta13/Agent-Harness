@@ -31,7 +31,7 @@ type AuditEntry = {
 
 type Filters = { category: AuditCategory | "all"; actor: string; runId: string; from: string; to: string };
 const EMPTY: Filters = { category: "all", actor: "all", runId: "", from: "", to: "" };
-const CATEGORY_LABEL: Record<AuditCategory, string> = { run: "Runs", approval: "Approvals", settings: "Settings", secret: "Secrets", membership: "Members" };
+const CATEGORY_LABEL: Record<AuditCategory, string> = { run: "Runs", approval: "Approvals", settings: "Settings", secret: "Secrets", marketplace: "Marketplace", membership: "Members" };
 
 function query(f: Filters, cursor: string) {
   const p = new URLSearchParams({ limit: "50" });

@@ -38,6 +38,13 @@ export const AUDIT_ACTIONS = {
     "secret.delete": "Deleted a secret",
     "secret.use": "A run used secrets",
   },
+  marketplace: {
+    "template.create": "Created a template",
+    "template.delete": "Deleted a template",
+    "marketplace.publish": "Published to the marketplace",
+    "marketplace.unpublish": "Unpublished from the marketplace",
+    "marketplace.copy": "Copied from the marketplace",
+  },
   membership: {
     "invite.create": "Invited someone",
     "invite.revoke": "Revoked an invite",

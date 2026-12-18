@@ -1,7 +1,7 @@
 "use client";
 // The form behind a template card: fields prefilled with a working example, so Run is the second click.
 import { checkTemplateValues, type TaskTemplate } from "@harness/shared/template";
-import { Loader2, Play } from "lucide-react";
+import { Loader2, Play, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -15,7 +15,9 @@ import { useStartRun } from "@/hooks/queries";
 
 const defaults = (t: TaskTemplate) => Object.fromEntries(t.fields.map((f) => [f.name, f.default ?? ""]));
 
-export function TemplateDialog({ template, onOpenChange }: { template: TaskTemplate | null; onOpenChange: (open: boolean) => void }) {
+type Props = { template: TaskTemplate | null; onOpenChange: (open: boolean) => void; onPublish?: () => void; onDelete?: () => void };
+
+export function TemplateDialog({ template, onOpenChange, onPublish, onDelete }: Props) {
   const router = useRouter();
   const start = useStartRun();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -92,7 +94,22 @@ export function TemplateDialog({ template, onOpenChange }: { template: TaskTempl
               </div>
             );
           })}
-          <DialogFooter>
+          <DialogFooter className="gap-2">
+            {(onPublish || onDelete) && (
+              <div className="flex gap-1 sm:mr-auto">
+                {onPublish && (
+                  <Button type="button" variant="outline" onClick={onPublish}>
+                    <Upload className="size-4" />
+                    Publish
+                  </Button>
+                )}
+                {onDelete && (
+                  <Button type="button" variant="ghost" onClick={onDelete} aria-label="Delete template">
+                    <Trash2 className="size-4" />
+                  </Button>
+                )}
+              </div>
+            )}
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>

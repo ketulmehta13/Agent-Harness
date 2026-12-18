@@ -16,6 +16,7 @@ import { runRoutes } from "./routes/runs.js";
 import { scheduleRoutes } from "./routes/schedules.js";
 import { secretRoutes } from "./routes/secrets.js";
 import { auditRoutes } from "./routes/audit.js";
+import { marketplaceRoutes } from "./routes/marketplace.js";
 import { templateRoutes } from "./routes/templates.js";
 import { usageRoutes } from "./routes/usage.js";
 import { webhookRoutes } from "./routes/webhooks.js";
@@ -60,6 +61,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/memory", auth, memoryRoutes(deps));
   app.use("/secrets", auth, secretRoutes(deps));
   app.use("/audit", auth, auditRoutes(deps));
+  app.use("/marketplace", auth, marketplaceRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

@@ -52,9 +52,12 @@ export function useStartRun() {
   });
 }
 
+/** A template as the gallery gets it: custom = the workspace made it (so it can be published or deleted). */
+export type GalleryTemplate = TaskTemplate & { custom?: boolean };
+
 /** The template gallery; built-ins change only with a deploy, so no polling. */
 export const useTemplates = () =>
-  useQuery({ queryKey: keys.templates, queryFn: async () => (await api<{ items: TaskTemplate[] }>("/templates")).items, staleTime: 5 * 60_000 });
+  useQuery({ queryKey: keys.templates, queryFn: async () => (await api<{ items: GalleryTemplate[] }>("/templates")).items, staleTime: 5 * 60_000 });
 
 export const useConnectors = () =>
   useQuery({ queryKey: keys.connectors, queryFn: () => api<{ items: Connector[]; presets: ConnectorPreset[] }>("/connectors") });
