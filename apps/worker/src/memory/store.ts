@@ -1,7 +1,5 @@
-// Memory storage (Postgres) and skills (markdown files). Activity-side only: does I/O.
-import { readdir, readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { prisma } from "@harness/db";
+// Memory storage (Postgres) and skills (built-in files + the user's own rows). Activity-side only: does I/O.
+import { listSkillsFor, prisma, readSkillFor } from "@harness/db";
 import type { EventView, FactView, MemorySnapshot, SkillInfo } from "../core/memory.js";
 
 const RECALL_EVENTS = 5;
@@ -46,31 +44,12 @@ export function tsQueryTerms(query: string): string | undefined {
   return words.length > 0 ? words.join(" | ") : undefined;
 }
 
-// --- Skills: markdown playbooks in <repo>/skills/*.md, first lines "# name" and a description. ---
-const SKILLS_DIR = process.env.SKILLS_DIR || fileURLToPath(new URL("../../../../skills/", import.meta.url));
+// --- Skills: built-in markdown files plus the user's own (UserSkill), see @harness/db skills.ts. ---
 
-export async function listSkills(): Promise<SkillInfo[]> {
-  let files: string[];
-  try {
-    files = (await readdir(SKILLS_DIR)).filter((f) => f.endsWith(".md")).sort();
-  } catch {
-    return [];
-  }
-  return Promise.all(
-    files.map(async (f) => {
-      const lines = (await readFile(`${SKILLS_DIR}/${f}`, "utf8")).split("\n").map((l) => l.trim());
-      const description = lines.find((l) => l && !l.startsWith("#")) ?? "";
-      return { name: f.replace(/\.md$/, ""), description: description.slice(0, 200) };
-    }),
-  );
+export async function listSkills(userId?: string): Promise<SkillInfo[]> {
+  return (await listSkillsFor(prisma, userId)).map(({ name, description }) => ({ name, description }));
 }
 
-export async function readSkill(name: string): Promise<string | undefined> {
-  // Names come from the model: allow only plain file names, never paths.
-  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(name)) return undefined;
-  try {
-    return await readFile(`${SKILLS_DIR}/${name}.md`, "utf8");
-  } catch {
-    return undefined;
-  }
+export async function readSkill(name: string, userId?: string): Promise<string | undefined> {
+  return readSkillFor(prisma, name, userId);
 }

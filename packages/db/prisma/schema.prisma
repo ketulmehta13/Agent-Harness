@@ -58,6 +58,7 @@ model User {
   agents       Agent[]
   connectors   Connector[]
   artifacts    Artifact[]
+  skills       UserSkill[]
 }
 
 /// A saved agent configuration. A run started with an agentId uses these instead of the defaults.
@@ -267,6 +268,20 @@ model MemoryFact {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+}
+
+/// A user's own skill (playbook), edited on /memory. Same name as a built-in skill = replaces it for this user.
+model UserSkill {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String
+  body        String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, name])
 }
 
 /// Dated log of notable events (what was done, outcomes). Recalled by relevance + recency.

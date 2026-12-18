@@ -7,6 +7,7 @@ import { agentRoutes } from "./routes/agents.js";
 import { authRoutes } from "./routes/auth.js";
 import { connectorRoutes } from "./routes/connectors.js";
 import { fileRoutes, runFileRoutes } from "./routes/files.js";
+import { memoryRoutes } from "./routes/memory.js";
 import { meRoutes } from "./routes/me.js";
 import { messageRoutes } from "./routes/messages.js";
 import { runRoutes } from "./routes/runs.js";
@@ -46,6 +47,7 @@ export function createApp(deps: AppDeps): Express {
   app.use("/usage", auth, usageRoutes(deps));
   app.use("/templates", auth, templateRoutes(deps));
   app.use("/connectors", auth, connectorRoutes(deps));
+  app.use("/memory", auth, memoryRoutes(deps));
 
   app.use(() => {
     throw notFound("route");

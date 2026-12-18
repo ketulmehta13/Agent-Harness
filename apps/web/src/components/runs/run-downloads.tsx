@@ -1,7 +1,7 @@
 "use client";
 // The run's stored files: what the agent saved in ./outputs/ and what the user attached. Downloads go
 // through the API with the bearer token; nothing is rendered inline.
-import { formatBytes } from "@harness/shared";
+import { formatBytes } from "@harness/shared/files";
 import { Download, FileDown, Loader2, Paperclip } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";

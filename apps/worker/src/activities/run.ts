@@ -169,7 +169,7 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
     ...(process.env.CHECKPOINTS !== "off" && !input.parentRunId ? { checkpoints: true } : {}),
     ...(fork ? { fork } : {}),
     compactAtTokens: llmSetup().compactAtTokens,
-    skills: await listSkills(),
+    skills: await listSkills(req.userId),
     git: gitIdentity(agent, owner?.email),
   };
 }

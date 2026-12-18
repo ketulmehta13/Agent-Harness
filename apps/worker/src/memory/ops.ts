@@ -1,6 +1,8 @@
 // The memory pass's output, validated. The model proposes; this code decides what is allowed.
 import { z } from "zod";
-import { FACT_MAX_CHARS, FACTS_CAP_CHARS, type FactView } from "../core/memory.js";
+// Shared with the API, so a fact added by hand on /memory obeys the same limits.
+import { FACT_MAX_CHARS, FACTS_CAP_CHARS } from "@harness/shared";
+import type { FactView } from "../core/memory.js";
 
 const text = z.string().trim().min(1).max(FACT_MAX_CHARS);
 export const MemoryOps = z.object({

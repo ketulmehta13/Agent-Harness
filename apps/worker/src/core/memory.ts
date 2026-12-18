@@ -7,10 +7,6 @@ export type EventView = { text: string; occurredAt: string };
 export type SkillInfo = { name: string; description: string };
 export type MemorySnapshot = { facts: FactView[]; events: EventView[] };
 
-/** Total size of all profile facts for one user. */
-export const FACTS_CAP_CHARS = 4_000;
-/** Size of one fact. */
-export const FACT_MAX_CHARS = 500;
 
 export function memoryBlock(m: MemorySnapshot): string | undefined {
   if (m.facts.length === 0 && m.events.length === 0) return undefined;

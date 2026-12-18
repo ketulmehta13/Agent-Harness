@@ -16,7 +16,7 @@ export const memorySearchTool: Tool<z.infer<typeof searchSchema>> = {
   schema: searchSchema,
   risk: "safe",
   async execute(_sbx, { query }, ctx) {
-    const [facts, events, skills] = await Promise.all([loadFacts(ctx.userId), recallEvents(ctx.userId, query, 10), listSkills()]);
+    const [facts, events, skills] = await Promise.all([loadFacts(ctx.userId), recallEvents(ctx.userId, query, 10), listSkills(ctx.userId)]);
     const words = query.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
     const hit = (t: string) => words.length === 0 || words.some((w) => t.toLowerCase().includes(w));
     const lines = [
@@ -56,10 +56,10 @@ export const readSkillTool: Tool<z.infer<typeof skillSchema>> = {
   description: "Load a skill (a markdown playbook) by name.",
   schema: skillSchema,
   risk: "safe",
-  async execute(_sbx, { name }) {
-    const text = await readSkill(name);
+  async execute(_sbx, { name }, ctx) {
+    const text = await readSkill(name, ctx.userId);
     if (text !== undefined) return text;
-    const names = (await listSkills()).map((s) => s.name);
+    const names = (await listSkills(ctx.userId)).map((s) => s.name);
     return `No skill named "${name}". Available: ${names.join(", ") || "(none)"}.`;
   },
 };

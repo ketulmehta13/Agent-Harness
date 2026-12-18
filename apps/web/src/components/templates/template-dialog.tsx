@@ -1,6 +1,6 @@
 "use client";
 // The form behind a template card: fields prefilled with a working example, so Run is the second click.
-import { checkTemplateValues, type TaskTemplate } from "@harness/shared";
+import { checkTemplateValues, type TaskTemplate } from "@harness/shared/template";
 import { Loader2, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";

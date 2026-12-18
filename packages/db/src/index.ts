@@ -9,3 +9,4 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 export * from "./budget.js";
 export * from "./artifacts.js";
+export * from "./skills.js";

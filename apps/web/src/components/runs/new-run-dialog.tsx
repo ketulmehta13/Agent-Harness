@@ -1,5 +1,5 @@
 "use client";
-import { INPUT_EXTENSIONS, INPUT_LIMITS, formatBytes, inputFileProblem } from "@harness/shared";
+import { INPUT_EXTENSIONS, INPUT_LIMITS, formatBytes, inputFileProblem } from "@harness/shared/files";
 import { Loader2, Paperclip, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
