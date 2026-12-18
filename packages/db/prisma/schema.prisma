@@ -14,6 +14,8 @@ enum RunStatus {
   WAITING_APPROVAL
   /// A thread that answered and is waiting for the next message (sandbox may be paused).
   IDLE
+  /// The user took over the live desktop; the agent waits until they hand it back.
+  TAKEN_OVER
   COMPLETED
   FAILED
   CANCELLED
@@ -156,6 +158,8 @@ model Run {
   costUsd        Float     @default(0)
   /** Per-run working notes (scratchpad tool). Survives compaction; gone with the run. */
   scratchpad     String    @default("")
+  /** Runs in the desktop sandbox (virtual screen + browser), so the dashboard can show a live view. */
+  desktop        Boolean   @default(false)
   /** Set on helper runs (spawn_helper): the run that started this one. */
   parentRunId    String?
   createdAt      DateTime  @default(now())

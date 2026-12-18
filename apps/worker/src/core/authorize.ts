@@ -30,7 +30,7 @@ export function authorize(call: ToolCall, policy: ToolPolicy): Decision {
 }
 
 /** The tool result the model sees when a call did not run. Phrased so it doesn't retry or work around it. */
-export type NotRunReason = "blocked" | "rejected" | "timed_out" | "reviewer" | "once_per_routine";
+export type NotRunReason = "blocked" | "rejected" | "timed_out" | "reviewer" | "once_per_routine" | "stopped";
 
 export function notRunResult(name: string, reason: NotRunReason, detail?: string): string {
   const why = {
@@ -39,6 +39,7 @@ export function notRunResult(name: string, reason: NotRunReason, detail?: string
     timed_out: "no human approved it in time",
     reviewer: `the safety reviewer blocked it${detail ? ` (${detail})` : ""}`,
     once_per_routine: "a scheduled routine sends at most one message and it was already sent",
+    stopped: "the run was stopped",
   }[reason];
   return `Not run: ${name} was not executed because ${why}. Do not retry it or achieve the same effect another way. Continue without it, or finish and explain what is left to do.`;
 }

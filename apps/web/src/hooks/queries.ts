@@ -43,7 +43,7 @@ export const useRunFiles = (id: string, live: boolean) =>
 export function useStartRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { task?: string; template?: { id: string; values: Record<string, string> }; agentId?: string; threadId?: string; files?: string[] }) =>
+    mutationFn: (body: { task?: string; template?: { id: string; values: Record<string, string> }; agentId?: string; threadId?: string; files?: string[]; desktop?: boolean }) =>
       api<{ runId: string }>("/runs", { method: "POST", body }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["runs"] }),
     // A 402 (over budget) changes what the spend card should say.
@@ -106,6 +106,8 @@ export function useRunActions(id: string) {
   return {
     cancel: useMutation({ mutationFn: () => api(`/runs/${id}/cancel`, { method: "POST" }), onSuccess: refresh }),
     message: useMutation({ mutationFn: (text: string) => api(`/runs/${id}/messages`, { method: "POST", body: { text } }) }),
+    takeOver: useMutation({ mutationFn: () => api(`/runs/${id}/takeover`, { method: "POST" }), onSuccess: refresh }),
+    handBack: useMutation({ mutationFn: () => api(`/runs/${id}/handback`, { method: "POST" }), onSuccess: refresh }),
     decide: useMutation({
       mutationFn: (v: { approvalId: string; approved: boolean }) => api(`/runs/${id}/approvals/${v.approvalId}`, { method: "POST", body: { approved: v.approved } }),
       onSuccess: refresh,

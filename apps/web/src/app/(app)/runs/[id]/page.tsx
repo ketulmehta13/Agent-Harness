@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { ApprovalBanner } from "@/components/runs/approval-banner";
 import { ChatInput } from "@/components/runs/chat-input";
 import { FilesPanel } from "@/components/runs/files-panel";
+import { LiveView } from "@/components/runs/live-view";
 import { MessagesPanel } from "@/components/runs/messages-panel";
 import { RunDownloads } from "@/components/runs/run-downloads";
 import { RunHeader } from "@/components/runs/run-header";
@@ -125,8 +126,9 @@ export default function RunPage() {
           <Timeline items={items} running={status === "RUNNING"} />
         </section>
         <section aria-label="Output" className="min-w-0 lg:sticky lg:top-20 lg:self-start">
-          <Tabs defaultValue="terminal">
+          <Tabs defaultValue={run.data?.desktop ? "live" : "terminal"}>
             <TabsList>
+              {run.data?.desktop && <TabsTrigger value="live">Live view</TabsTrigger>}
               <TabsTrigger value="terminal">Terminal</TabsTrigger>
               <TabsTrigger value="files">Files</TabsTrigger>
               <TabsTrigger value="messages">Messages{messages.length ? ` (${messages.length})` : ""}</TabsTrigger>
@@ -135,6 +137,11 @@ export default function RunPage() {
             <TabsContent value="terminal" forceMount className="surface mt-3 p-2 data-[state=inactive]:hidden">
               <TerminalPanel text={term} chatOpen={active} />
             </TabsContent>
+            {run.data?.desktop && (
+              <TabsContent value="live" className="surface mt-3 p-3">
+                <LiveView runId={id} status={status} />
+              </TabsContent>
+            )}
             <TabsContent value="files" className="surface mt-3 p-3">
               <RunDownloads runId={id} active={active} />
               <FilesPanel items={items} />

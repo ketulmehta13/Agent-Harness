@@ -8,7 +8,7 @@ import {
   WorkflowNotFoundError,
 } from "@temporalio/client";
 import { TASK_QUEUE } from "@harness/shared";
-import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal } from "@harness/worker";
+import { approvalSignal, handBackSignal, messageSignal, pendingApprovalQuery, stopSignal, takeOverSignal } from "@harness/worker";
 import type { agentWorkflow, UserMessage } from "@harness/worker";
 import { InvalidScheduleError, type RunControl, type ScheduleInfo } from "./control.js";
 
@@ -79,6 +79,8 @@ export function temporalControl(client: Client): RunControl {
     pendingApproval: (workflowId, runId) => onCurrent(workflowId, runId, (h) => h.query(pendingApprovalQuery)),
     answerApproval: (workflowId, runId, approved) => onCurrent(workflowId, runId, (h) => h.signal(approvalSignal, approved)),
     stop: (workflowId, runId) => onCurrent(workflowId, runId, (h) => h.signal(stopSignal)),
+    takeOver: (workflowId, runId) => onCurrent(workflowId, runId, (h) => h.signal(takeOverSignal)),
+    handBack: (workflowId, runId) => onCurrent(workflowId, runId, (h) => h.signal(handBackSignal)),
 
     async createSchedule(s) {
       const memo: ScheduleMemo = {

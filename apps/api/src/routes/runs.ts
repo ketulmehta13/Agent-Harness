@@ -26,10 +26,12 @@ const StartRun = z.object({
   context: z.unknown().optional(),
   /** Uploaded input files (ids from POST /files), copied into the run's sandbox. */
   files: z.array(z.string().min(1).max(100)).max(INPUT_LIMITS.maxFiles).optional(),
+  /** Run in the desktop sandbox (screen + browser) with a live view on the run page. */
+  desktop: z.boolean().optional(),
 }).refine((b) => (b.task === undefined) !== (b.template === undefined), { message: "give either task or template", path: ["task"] });
 
 const ListRuns = z.object({
-  status: z.enum(["QUEUED", "RUNNING", "WAITING_APPROVAL", "IDLE", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
+  status: z.enum(["QUEUED", "RUNNING", "WAITING_APPROVAL", "IDLE", "TAKEN_OVER", "COMPLETED", "FAILED", "CANCELLED"]).optional(),
   agentId: z.string().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().min(1).optional(),
@@ -108,6 +110,7 @@ export function runRoutes(deps: AppDeps): Router {
       ...(body.agentId ? { agentId: body.agentId } : {}),
       ...(body.context !== undefined ? { context: body.context } : {}),
       ...(fileIds ? { fileIds } : {}),
+      ...(body.desktop ? { desktop: true } : {}),
     };
     const { runId } = await control.start(runReq, { workflowId, thread: body.threadId !== undefined });
     // 202: accepted; the run proceeds in the worker. Follow it on /runs/:id/stream.
@@ -168,6 +171,16 @@ export function runRoutes(deps: AppDeps): Router {
     await answerApproval({ db, control }, run, req.params.approvalId!, approved, { userId: uid, via: "web" });
     res.status(202).json({ ok: true });
   });
+
+  // Take over / hand back the live desktop. Desktop runs only: there's nothing to drive otherwise.
+  for (const action of ["takeover", "handback"] as const) {
+    r.post(`/:id/${action}`, async (req, res) => {
+      const run = await active(req.params.id!, userId(res));
+      if (!run.desktop) throw conflict("this run has no desktop to take over");
+      await (action === "takeover" ? control.takeOver : control.handBack)(run.workflowId, run.id);
+      res.status(202).json({ ok: true });
+    });
+  }
 
   r.post("/:id/cancel", async (req, res) => {
     const run = await active(req.params.id!, userId(res));

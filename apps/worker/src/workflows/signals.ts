@@ -21,6 +21,13 @@ export const approvalSignal = defineSignal<[approved: boolean]>("approval");
 /** Stop the run at the next safe point (before the next model call or tool, or during an approval wait). */
 export const stopSignal = defineSignal("stop");
 
+/**
+ * The user takes over the live desktop: the agent stops at the next safe point (before its next model
+ * call or tool) and waits. handBackSignal lets it continue; it also continues on its own after 30 minutes.
+ */
+export const takeOverSignal = defineSignal("takeOver");
+export const handBackSignal = defineSignal("handBack");
+
 export type PendingApproval = {
   approvalId: string;
   tool: string;

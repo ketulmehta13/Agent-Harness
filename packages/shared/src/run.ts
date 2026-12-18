@@ -16,6 +16,8 @@ export type RunRequest = {
   templateId?: string;
   /** Uploaded input files (Artifact ids) to attach to the run and copy into its sandbox. */
   fileIds?: string[];
+  /** Run in the desktop sandbox (virtual screen + browser) with a live view. Local Docker only. */
+  desktop?: boolean;
 };
 
 export const RunRequestSchema = z.object({
@@ -28,6 +30,7 @@ export const RunRequestSchema = z.object({
   agentId: z.string().min(1).optional(),
   templateId: z.string().min(1).optional(),
   fileIds: z.array(z.string().min(1)).max(5).optional(),
+  desktop: z.boolean().optional(),
 });
 
 /** Validates an external payload and returns it in the exact RunRequest shape (no `undefined` keys). */
@@ -43,5 +46,6 @@ export function parseRunRequest(input: unknown): RunRequest {
     ...(r.agentId !== undefined ? { agentId: r.agentId } : {}),
     ...(r.templateId !== undefined ? { templateId: r.templateId } : {}),
     ...(r.fileIds !== undefined ? { fileIds: r.fileIds } : {}),
+    ...(r.desktop ? { desktop: true } : {}),
   };
 }

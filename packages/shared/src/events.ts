@@ -4,6 +4,8 @@ export type RunStatus =
   | "WAITING_APPROVAL"
   /** A thread that answered and waits for the next message. */
   | "IDLE"
+  /** The user took over the live desktop; the agent waits for the hand-back. */
+  | "TAKEN_OVER"
   | "COMPLETED"
   | "FAILED"
   | "CANCELLED";

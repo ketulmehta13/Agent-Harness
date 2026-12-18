@@ -17,6 +17,7 @@
     "demo:loop": "pnpm --filter @harness/scripts demo:loop",
     "demo:e2b": "pnpm --filter @harness/scripts demo:e2b",
     "sandbox:build": "docker build -t harness-sandbox:latest packages/sandbox/docker",
+    "sandbox:build:desktop": "docker build -t harness-desktop:latest packages/sandbox/docker/desktop",
     "worker": "pnpm --filter @harness/worker start",
     "api": "pnpm --filter @harness/api start",
     "web": "pnpm --filter @harness/web dev",

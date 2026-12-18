@@ -1,3 +1,4 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { docker, dockerOrThrow } from "./docker-cli.js";
 import type { AgentSandbox, ExecOptions, ExecResult } from "./sandbox.js";
@@ -15,12 +16,18 @@ export type LocalDockerOptions = {
   cpus?: string;
   /** Extra env for the container. Only pass secrets a tool actually needs. */
   env?: Record<string, string>;
+  /** Desktop sandbox: virtual screen, window manager and Chromium, with VNC on the container's own loopback. */
+  desktop?: boolean;
 };
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const BASE_IMAGE = "python:3.12-slim";
 /** python:3.12-slim + git, from packages/sandbox/docker/Dockerfile (pnpm sandbox:build). */
 export const HARNESS_IMAGE = "harness-sandbox:latest";
+/** HARNESS_IMAGE + Xvfb, fluxbox, x11vnc, socat, Chromium, from packages/sandbox/docker/desktop (pnpm sandbox:build:desktop). */
+export const DESKTOP_IMAGE = "harness-desktop:latest";
+/** Container label that marks a desktop sandbox; the live view refuses anything without it. */
+const DESKTOP_LABEL = "harness.desktop=1";
 const WORKDIR = "/workspace";
 
 /**
@@ -36,24 +43,29 @@ export class LocalDockerSandbox implements AgentSandbox {
 
   static async create(opts: LocalDockerOptions = {}): Promise<LocalDockerSandbox> {
     const name = opts.name ?? `harness-${randomUUID().slice(0, 12)}`;
-    const image = opts.image ?? BASE_IMAGE;
+    const image = opts.desktop ? DESKTOP_IMAGE : (opts.image ?? BASE_IMAGE);
     if (opts.name && (await isRunning(name))) return new LocalDockerSandbox(name, await imageOf(name));
     const envArgs = Object.entries(opts.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
     await dockerOrThrow([
       "run", "-d", "--rm",
       "--name", name,
       "--label", "harness=1",
+      ...(opts.desktop ? ["--label", DESKTOP_LABEL] : []),
+      // Still --network none for a desktop: the live view reaches VNC through docker exec, not a port.
       "--network", opts.network ? "bridge" : "none",
-      "--memory", opts.memory ?? "512m",
+      // A browser needs more room than a shell.
+      "--memory", opts.memory ?? (opts.desktop ? "1536m" : "512m"),
       "--cpus", opts.cpus ?? "1",
-      "--pids-limit", "256",
+      "--pids-limit", opts.desktop ? "1024" : "256",
+      ...(opts.desktop ? ["--shm-size", "256m"] : []),
       "--security-opt", "no-new-privileges",
       "--cap-drop", "ALL",
       "-w", WORKDIR,
       ...envArgs,
       image,
-      // Keep the container alive; commands come in via `docker exec`.
-      "sleep", "infinity",
+      // Keep the container alive; commands come in via `docker exec`. The desktop image's start
+      // script brings up the screen and VNC first, then sleeps the same way.
+      ...(opts.desktop ? ["harness-desktop"] : ["sleep", "infinity"]),
     ]);
     return new LocalDockerSandbox(name, image);
   }
@@ -69,6 +81,9 @@ export class LocalDockerSandbox implements AgentSandbox {
   }
 
   describe(): string {
+    if (this.image === DESKTOP_IMAGE) {
+      return `Debian Linux container with Python 3.12, pip, git and a desktop: a 1280x800 screen on DISPLAY=:99 with Chromium (start it with chromium --no-sandbox). The user can watch the screen live and may take it over. Working directory ${WORKDIR}. There is no network access.`;
+    }
     const tools = this.image === HARNESS_IMAGE ? "Python 3.12, pip and git" : "Python 3.12 and pip";
     return `Debian Linux container with ${tools}. Working directory ${WORKDIR}. There is no network access.`;
   }
@@ -128,6 +143,20 @@ async function isPaused(name: string): Promise<boolean> {
 async function imageOf(name: string): Promise<string> {
   const r = await docker(["inspect", "-f", "{{.Config.Image}}", name]);
   return r.stdout.trim();
+}
+
+/** True when the container is a running desktop sandbox (has the desktop label). */
+export async function isDesktopSandbox(id: string): Promise<boolean> {
+  const r = await docker(["inspect", "-f", '{{index .Config.Labels "harness.desktop"}} {{.State.Running}}', id]);
+  return r.exitCode === 0 && r.stdout.trim() === "1 true";
+}
+
+/**
+ * A byte stream to the desktop's VNC server (127.0.0.1:5900 inside the container), over docker exec's
+ * stdin/stdout. The container keeps --network none: nothing is published on the host.
+ */
+export function openVncStream(id: string): ChildProcessWithoutNullStreams {
+  return spawn("docker", ["exec", "-i", id, "socat", "STDIO", "TCP:127.0.0.1:5900"], { shell: false, windowsHide: true });
 }
 
 /** True when a local image with this tag exists (no pull). */

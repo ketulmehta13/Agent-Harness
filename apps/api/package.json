@@ -10,17 +10,20 @@
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
+    "@types/ws": "^8.18.2",
     "typescript": "~6.0.3"
   },
   "dependencies": {
     "@harness/db": "workspace:*",
     "@harness/mcp": "workspace:*",
+    "@harness/sandbox": "workspace:*",
     "@harness/shared": "workspace:*",
     "@harness/worker": "workspace:*",
     "@temporalio/client": "^1.28.0",
     "express": "^5.3.0",
     "ioredis": "^6.2.0",
     "jose": "^6.3.1",
+    "ws": "^8.23.3",
     "zod": "^4.6.7"
   }
 }

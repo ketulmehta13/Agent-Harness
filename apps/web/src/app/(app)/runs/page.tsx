@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useAgents, useRuns } from "@/hooks/queries";
 import { formatCost, timeAgo } from "@/lib/format";
 
-const STATUSES: RunStatus[] = ["RUNNING", "WAITING_APPROVAL", "IDLE", "COMPLETED", "FAILED", "CANCELLED"];
+const STATUSES: RunStatus[] = ["RUNNING", "WAITING_APPROVAL", "TAKEN_OVER", "IDLE", "COMPLETED", "FAILED", "CANCELLED"];
 const ALL = "__all";
 
 export default function RunsPage() {

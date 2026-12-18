@@ -12,9 +12,9 @@ export type SandboxInfo = { sandboxId: string; description: string };
  * reconnects by id, on whichever worker it lands on (that's what survives a worker crash).
  * Local Docker uses a deterministic name (harness-<runId>), so a retry reuses the container.
  */
-export async function createSandbox(input: { runId: string; allowOut?: string[]; git?: GitIdentity }): Promise<SandboxInfo> {
+export async function createSandbox(input: { runId: string; allowOut?: string[]; git?: GitIdentity; desktop?: boolean }): Promise<SandboxInfo> {
   // The agent's allowlist wins over SANDBOX_ALLOW_OUT. E2B stores it with the sandbox, so reconnects keep it.
-  const sbx = await sandboxFromEnv({ runId: input.runId, allowOut: input.allowOut ?? sandboxAllowOut() });
+  const sbx = await sandboxFromEnv({ runId: input.runId, allowOut: input.allowOut ?? sandboxAllowOut(), ...(input.desktop ? { desktop: true } : {}) });
   if (input.git) await setUpGit(sbx, input.git);
   return { sandboxId: sbx.id, description: sbx.describe?.() ?? DEFAULT_ENVIRONMENT };
 }

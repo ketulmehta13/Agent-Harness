@@ -44,7 +44,7 @@ Version notes: `@swc/core` overridden to 1.16.2 in pnpm-workspace.yaml (newer Wi
 - `pnpm api` (Express control plane on :4000; needs JWT_SECRET) · `pnpm web` (Next.js dashboard on :3000; `NEXT_PUBLIC_API_URL` defaults to http://localhost:4000) · GitHub webhooks locally: `npx smee-client --target http://localhost:4000/webhooks/github`
 - `pnpm test` needs Postgres up: API tests use the `harness_test` DB (migrated by apps/api/test/global-setup.ts)
 - `pnpm evals [name ...]` (runs the evals live, prints the pass rate, exit 1 on any failure; needs Temporal, Docker, Postgres, Redis, LLM key)
-- `pnpm approve-run <runId> yes|no` (answer a pending approval; `pnpm approve` is pnpm's own command) · `pnpm sandbox:build` (harness-sandbox image: python:3.12-slim + git)
+- `pnpm approve-run <runId> yes|no` (answer a pending approval; `pnpm approve` is pnpm's own command) · `pnpm sandbox:build` (harness-sandbox image: python:3.12-slim + git) · `pnpm sandbox:build:desktop` (harness-desktop: + Xvfb, x11vnc, Chromium; for desktop runs with a live view)
 - `pnpm demo:loop` (Phase 1 demo: needs Docker + GROQ_API_KEY, or LLM_PROVIDER=claude + ANTHROPIC_API_KEY)
 - `.env` at repo root (copy `.env.example`).
 

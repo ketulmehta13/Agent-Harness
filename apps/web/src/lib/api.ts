@@ -20,6 +20,8 @@ export type Run = {
   finalText: string | null;
   usage: Usage | null;
   costUsd: number;
+  /** Runs in the desktop sandbox: the run page shows a live view. */
+  desktop?: boolean;
   stepCount?: number; // only on list rows (GET /runs)
   createdAt: string;
   finishedAt: string | null;

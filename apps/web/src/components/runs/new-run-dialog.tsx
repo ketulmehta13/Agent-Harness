@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,7 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const [agentId, setAgentId] = useState(NO_AGENT);
   const [threadId, setThreadId] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  const [desktop, setDesktop] = useState(false);
   const [uploading, setUploading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -56,7 +58,7 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       }
     }
     start.mutate(
-      { task, ...(agentId !== NO_AGENT ? { agentId } : {}), ...(threadId.trim() ? { threadId: threadId.trim() } : {}), ...(ids.length ? { files: ids } : {}) },
+      { task, ...(agentId !== NO_AGENT ? { agentId } : {}), ...(threadId.trim() ? { threadId: threadId.trim() } : {}), ...(ids.length ? { files: ids } : {}), ...(desktop ? { desktop: true } : {}) },
       {
         onSuccess: ({ runId }) => {
           onOpenChange(false);
@@ -141,6 +143,13 @@ export function NewRunDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 : `Copied to ./inputs/ for the agent. Up to ${INPUT_LIMITS.maxFiles} files, ${INPUT_LIMITS.maxBytes / 1024 / 1024} MB each: data, text, code, images, PDF. Files the agent saves in ./outputs/ appear on the run page.`}
             </p>
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={desktop} onCheckedChange={(v) => setDesktop(v === true)} className="mt-0.5" />
+            <span>
+              Desktop with live view
+              <span className="block text-xs text-muted-foreground">A screen and a browser in the sandbox. Watch it on the run page and take over when you need to. Local Docker only.</span>
+            </span>
+          </label>
           <DialogFooter>
             <Button type="submit" disabled={!task.trim() || busy}>
               {busy && <Loader2 className="size-4 animate-spin" />}

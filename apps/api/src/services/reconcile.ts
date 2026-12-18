@@ -2,7 +2,7 @@ import type { PrismaClient, RunStatus } from "@harness/db";
 import type { RunControl } from "./control.js";
 
 /** Statuses that claim a workflow is still alive in Temporal. */
-const ACTIVE: RunStatus[] = ["QUEUED", "RUNNING", "WAITING_APPROVAL", "IDLE"];
+const ACTIVE: RunStatus[] = ["QUEUED", "RUNNING", "WAITING_APPROVAL", "IDLE", "TAKEN_OVER"];
 
 export const LOST_ERROR =
   "workflow no longer exists in Temporal (the server was restarted without persistence, or the workflow was terminated)";

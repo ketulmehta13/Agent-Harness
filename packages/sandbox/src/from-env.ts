@@ -1,5 +1,5 @@
 import { E2BSandbox } from "./e2b.js";
-import { HARNESS_IMAGE, imageExists, LocalDockerSandbox } from "./local-docker.js";
+import { DESKTOP_IMAGE, HARNESS_IMAGE, imageExists, LocalDockerSandbox } from "./local-docker.js";
 import type { AgentSandbox } from "./sandbox.js";
 
 export type SandboxKind = "local" | "e2b";
@@ -10,6 +10,8 @@ export type SandboxFromEnvOptions = {
   /** Egress allowlist (E2B only). LocalDockerSandbox is always network-less in dev. */
   allowOut?: string[];
   env?: NodeJS.ProcessEnv;
+  /** Desktop sandbox with a live view (local Docker only; needs pnpm sandbox:build:desktop). */
+  desktop?: boolean;
 };
 
 /** SANDBOX=local (default, Docker) | e2b (needs E2B_API_KEY). */
@@ -17,12 +19,18 @@ export async function sandboxFromEnv(opts: SandboxFromEnvOptions = {}): Promise<
   const env = opts.env ?? process.env;
   const kind = env.SANDBOX || "local";
   if (kind === "local") {
+    if (opts.desktop) {
+      if (!(await imageExists(DESKTOP_IMAGE))) throw new Error(`${DESKTOP_IMAGE} not found. Build it once: pnpm sandbox:build:desktop`);
+      return LocalDockerSandbox.create({ ...(opts.runId ? { name: `harness-${opts.runId}` } : {}), desktop: true });
+    }
     return LocalDockerSandbox.create({
       ...(opts.runId ? { name: `harness-${opts.runId}` } : {}),
       image: await localImage(env),
     });
   }
   if (kind === "e2b") {
+    // E2B has its own desktop template and stream; not wired up here (no paid features, local first).
+    if (opts.desktop) throw new Error("Desktop runs need SANDBOX=local for now (live view is local Docker only).");
     if (!env.E2B_API_KEY) throw new Error("SANDBOX=e2b but E2B_API_KEY is empty. Add it to .env.");
     return E2BSandbox.create({
       ...(opts.allowOut ? { allowOut: opts.allowOut } : {}),

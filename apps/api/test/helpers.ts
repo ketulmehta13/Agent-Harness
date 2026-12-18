@@ -33,6 +33,8 @@ export function fakeControl() {
     pendingApproval: async () => state.pending,
     answerApproval: async (...a) => rec("answerApproval", ...a),
     stop: async (...a) => rec("stop", ...a),
+    takeOver: async (...a) => rec("takeOver", ...a),
+    handBack: async (...a) => rec("handBack", ...a),
     createSchedule: async (s) => void state.schedules.set(s.id, s),
     listSchedules: async (userId) =>
       [...state.schedules.values()]

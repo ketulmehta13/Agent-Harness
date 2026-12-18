@@ -38,6 +38,9 @@ export interface RunControl {
   pendingApproval(workflowId: string, runId: string): Promise<PendingApproval | null>;
   answerApproval(workflowId: string, runId: string, approved: boolean): Promise<void>;
   stop(workflowId: string, runId: string): Promise<void>;
+  /** Live view: the user drives the desktop; the agent waits at its next safe point. */
+  takeOver(workflowId: string, runId: string): Promise<void>;
+  handBack(workflowId: string, runId: string): Promise<void>;
 
   createSchedule(s: ScheduleInput): Promise<void>;
   listSchedules(userId: string): Promise<ScheduleInfo[]>;

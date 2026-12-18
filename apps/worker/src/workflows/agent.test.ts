@@ -14,7 +14,7 @@ import type { RunConfig } from "../activities/run.js";
 import { InMemorySpanExporter } from "@opentelemetry/sdk-trace";
 import { rootSpanIdFor, traceIdFor, tracingInterceptor, tracingWith } from "../tracing.js";
 import type { agentWorkflow, Carried } from "./agent.js";
-import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal, type UserMessage } from "./signals.js";
+import { approvalSignal, handBackSignal, messageSignal, pendingApprovalQuery, stopSignal, takeOverSignal, type UserMessage } from "./signals.js";
 
 const workflowsPath = fileURLToPath(new URL("./index.ts", import.meta.url));
 const usage = { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -244,6 +244,65 @@ describe("agentWorkflow", () => {
       });
       expect(result.status).toBe("COMPLETED");
       expect(log.approvals.at(-1)).toEqual({ resolved: "REJECTED" });
+      expect(log.tools).toHaveLength(0);
+    }, 60_000);
+  });
+
+  describe("take over and hand back", () => {
+    const until = async (cond: () => boolean) => {
+      for (let i = 0; i < 400 && !cond(); i++) await sleep(25);
+      if (!cond()) throw new Error("condition never became true");
+    };
+
+    it("pauses before the next tool while taken over and resumes after the hand-back, telling the model", async () => {
+      let handle: Handle | undefined;
+      const { acts, log } = fakes([toolReply(1), final()], {
+        onLLM: async (n) => {
+          if (n === 0) await handle!.signal(takeOverSignal);
+        },
+      });
+      const { result } = await run(acts, "wf-takeover", async (h) => {
+        handle = h;
+        await until(() => log.statuses.includes("TAKEN_OVER"));
+        await sleep(200);
+        expect(log.tools).toHaveLength(0); // the requested tool waits for the user
+        await h.signal(handBackSignal);
+      });
+      expect(result.status).toBe("COMPLETED");
+      expect(log.statuses).toEqual(["TAKEN_OVER", "RUNNING"]);
+      expect(log.tools).toHaveLength(1);
+      expect(log.events).toContainEqual({ type: "status", status: "TAKEN_OVER" });
+      expect(log.events).toContainEqual({ type: "message", text: "user handed the desktop back" });
+      expect(log.llmInputs[1]!.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("took over the desktop and handed it back") });
+    }, 60_000);
+
+    it("continues on its own after 30 minutes without a hand-back; the wait isn't wall time", async () => {
+      let handle: Handle | undefined;
+      const { acts, log } = fakes([toolReply(1), final()], {
+        onLLM: async (n) => {
+          if (n === 0) await handle!.signal(takeOverSignal);
+        },
+      });
+      // Default wall limit is shorter than 30 minutes: the run only completes if the wait is excluded.
+      const { result } = await run(acts, "wf-takeover-timeout", async (h) => void (handle = h));
+      expect(result.status).toBe("COMPLETED");
+      expect(log.events).toContainEqual({ type: "message", text: expect.stringContaining("take-over timed out") });
+      expect(log.llmInputs[1]!.at(-1)).toMatchObject({ content: expect.stringContaining("did not hand it back within 30 minutes") });
+    }, 60_000);
+
+    it("a stop during take-over cancels without running the tool", async () => {
+      let handle: Handle | undefined;
+      const { acts, log } = fakes([toolReply(1), final()], {
+        onLLM: async (n) => {
+          if (n === 0) await handle!.signal(takeOverSignal);
+        },
+      });
+      const { result } = await run(acts, "wf-takeover-stop", async (h) => {
+        handle = h;
+        await until(() => log.statuses.includes("TAKEN_OVER"));
+        await h.signal(stopSignal);
+      });
+      expect(result.status).toBe("CANCELLED");
       expect(log.tools).toHaveLength(0);
     }, 60_000);
   });

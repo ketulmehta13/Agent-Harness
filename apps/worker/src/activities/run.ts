@@ -39,6 +39,8 @@ export type RunConfig = {
   git?: GitIdentity;
   /** Tools from the user's MCP connectors (names are also in `tools`, risks in `policy`). */
   mcpTools?: McpToolDef[];
+  /** Desktop sandbox with a live view. */
+  desktop?: boolean;
 };
 
 export type GitIdentity = { name: string; email: string };
@@ -107,6 +109,7 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
       ...(req.agentId ? { agentId: req.agentId } : {}),
       ...(req.templateId ? { templateId: req.templateId } : {}),
       ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+      ...(req.desktop && !input.parentRunId ? { desktop: true } : {}),
     },
     update: { status: "RUNNING" },
   });
@@ -136,6 +139,7 @@ export async function startRun(input: StartRunInput): Promise<RunConfig> {
           policy: { ...base.policy, risks: { ...base.policy.risks, ...Object.fromEntries(mcpTools.map((t) => [t.name, t.risk])) } },
         }
       : {}),
+    ...(req.desktop ? { desktop: true } : {}),
     compactAtTokens: llmSetup().compactAtTokens,
     skills: await listSkills(),
     git: gitIdentity(agent, owner?.email),
@@ -263,7 +267,7 @@ export type FinishRunInput = {
 };
 
 /** Status while a run lives on: a thread going IDLE after an answer, and back to RUNNING on a message. */
-export async function setRunStatus(input: { runId: string; status: "RUNNING" | "IDLE"; finalText?: string }): Promise<void> {
+export async function setRunStatus(input: { runId: string; status: "RUNNING" | "IDLE" | "TAKEN_OVER"; finalText?: string }): Promise<void> {
   await prisma.run.update({
     where: { id: input.runId },
     data: { status: input.status, ...(input.finalText !== undefined ? { finalText: input.finalText } : {}) },

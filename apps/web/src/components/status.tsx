@@ -6,6 +6,7 @@ const STATUS: Record<RunStatus, { label: string; dot: string; pulse?: boolean }>
   RUNNING: { label: "Running", dot: "bg-primary", pulse: true },
   WAITING_APPROVAL: { label: "Needs approval", dot: "bg-warning", pulse: true },
   IDLE: { label: "Idle", dot: "bg-muted-foreground" },
+  TAKEN_OVER: { label: "Taken over", dot: "bg-warning", pulse: true },
   COMPLETED: { label: "Completed", dot: "bg-success" },
   FAILED: { label: "Failed", dot: "bg-danger" },
   CANCELLED: { label: "Cancelled", dot: "bg-muted-foreground" },

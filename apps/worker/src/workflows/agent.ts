@@ -52,7 +52,7 @@ import {
   userMessages,
   type Transcript,
 } from "../core/context.js";
-import { approvalSignal, messageSignal, pendingApprovalQuery, stopSignal, type PendingApproval } from "./signals.js";
+import { approvalSignal, handBackSignal, messageSignal, pendingApprovalQuery, stopSignal, takeOverSignal, type PendingApproval } from "./signals.js";
 
 /** State handed from one workflow run to the next by continueAsNew: everything needed to go on. */
 export type Carried = {
@@ -95,6 +95,8 @@ const SEND_TO_USER = "send_to_user";
 /** Helpers can't delegate further (no fan-out explosions) and can't do irreversible pushes. */
 const HELPER_DENY = [SPAWN_HELPER, "git_push"];
 const HELPER_MAX_STEPS = 10;
+/** A take-over that is never handed back ends after this; the agent then continues on its own. */
+const TAKEOVER_MAX_MS = 30 * 60_000;
 const HELPER_REPORT_CHARS = 2_000;
 
 export type RunResult = {
@@ -181,6 +183,10 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
   // --- Signals: handlers only record intent; the loop acts on it at safe points. ---
   const inbox: string[] = [...(carried?.inbox ?? [])];
   let stopRequested = false;
+  /** The user has the desktop; the agent waits at its next safe point (see holdForUser). */
+  let takenOver = false;
+  /** Set when the user hands the desktop back; appended for the model before its next call. */
+  let handBackNote: string | undefined;
   let waiting: { info: PendingApproval; decision?: boolean } | null = null;
   setHandler(messageSignal, (msg) => {
     // signalWithStart's copy of the task we were started with: already in the first message.
@@ -188,6 +194,8 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     inbox.push(msg.text);
   });
   setHandler(stopSignal, () => void (stopRequested = true));
+  setHandler(takeOverSignal, () => void (takenOver = true));
+  setHandler(handBackSignal, () => void (takenOver = false));
   setHandler(approvalSignal, (approved) => {
     // Only the first answer to the current request counts; a stray or late answer can't approve the next one.
     if (waiting && waiting.decision === undefined) waiting.decision = approved;
@@ -307,6 +315,7 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
           runId,
           ...(config.allowOut ? { allowOut: config.allowOut } : {}),
           ...(config.git ? { git: config.git } : {}),
+          ...(config.desktop ? { desktop: true } : {}),
         });
         sandboxId = sbx.sandboxId; // workflow state: replay restores it; activities reconnect with it
         if (req.fileIds?.length && patched("files-v1")) {
@@ -407,8 +416,30 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
       return "message";
     };
 
+    /**
+     * Take-over: the user drives the desktop, the agent waits here (before a model call or a tool, never
+     * mid-tool). Hand back, a stop, or 30 minutes end the wait. The wait doesn't count as wall time.
+     */
+    const holdForUser = async () => {
+      if (!takenOver || helper) return;
+      await db.setRunStatus({ runId, status: "TAKEN_OVER" });
+      await emit({ type: "status", status: "TAKEN_OVER" });
+      await emit({ type: "message", text: "user took over the desktop; the agent is waiting" });
+      const t0 = Date.now();
+      const back = await condition(() => !takenOver || stopRequested, TAKEOVER_MAX_MS);
+      waitedMs += Date.now() - t0;
+      takenOver = false;
+      if (stopRequested) return;
+      await db.setRunStatus({ runId, status: "RUNNING" });
+      await emit({ type: "status", status: "RUNNING" });
+      await emit({ type: "message", text: back ? "user handed the desktop back" : "take-over timed out after 30 minutes; the agent continues" });
+      handBackNote = `The user took over the desktop and ${back ? "handed it back" : "did not hand it back within 30 minutes"}. The screen, browser and files may have changed: check them before you continue.`;
+    };
+
     /** Runs an authorized call: spawn_helper as a child workflow, anything else as the runTool activity. */
     const execute = async (call: ToolCall, idx: number): Promise<ToolOutcome> => {
+      await holdForUser();
+      if (stopRequested) return { output: notRunResult(call.name, "stopped"), isError: true, durationMs: 0 };
       if (sandboxPaused) {
         // Lazy resume: only when the next turn actually needs the sandbox.
         await sandboxes.resumeSandbox({ sandboxId: activeSandboxId });
@@ -515,7 +546,13 @@ export async function agentWorkflow(input: RunRequest, carried?: Carried | null,
     };
 
     while (step - turnStart < limits.maxSteps) {
+      await holdForUser();
       if (stopRequested) return await finish("CANCELLED", { error: "stopped by user" });
+      if (handBackNote) {
+        // Appended, like a user message: history stays append-only (rule 9).
+        history.push({ role: "user", content: stamp(handBackNote, Date.now()) });
+        handBackNote = undefined;
+      }
       if (Date.now() - startedAt - waitedMs > limits.maxWallMs) {
         return await finish("FAILED", { error: `wall time limit (${limits.maxWallMs} ms) exceeded` });
       }
