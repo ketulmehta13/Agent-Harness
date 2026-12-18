@@ -23,6 +23,8 @@ describe("tool registry", () => {
       ["write_file", "review"],
       ["git_commit", "review"],
       ["git_push", "irreversible"],
+      ["list_secrets", "safe"],
+      ["bash_with_secrets", "review"],
     ]);
   });
 

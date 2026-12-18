@@ -7,6 +7,9 @@ export type DockerRunOptions = {
   onStdout?: (s: string) => void;
   /** Host-side backstop: kill the docker CLI process after this long. */
   killAfterMs?: number;
+  /** Added to the docker CLI's own env. With `docker exec -e NAME` (no value), docker reads the value from
+   * here, so it never appears in the host's process list. */
+  env?: Record<string, string>;
 };
 
 /**
@@ -15,7 +18,7 @@ export type DockerRunOptions = {
  */
 export function docker(args: string[], opts: DockerRunOptions = {}): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn("docker", args, { shell: false, windowsHide: true });
+    const child = spawn("docker", args, { shell: false, windowsHide: true, ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}) });
     let stdout = "";
     let stderr = "";
     let killedByUs = false;

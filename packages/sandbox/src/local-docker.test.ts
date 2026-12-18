@@ -2,10 +2,32 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { dockerAvailable, LocalDockerSandbox } from "./local-docker.js";
+import { dockerAvailable, execArgs, LocalDockerSandbox } from "./local-docker.js";
 
 // Integration test: needs a running Docker daemon and the python:3.12-slim image. Skipped otherwise.
 const hasDocker = await dockerAvailable();
+
+// Secrets (feature 17): docker exec gets "-e NAME" only; the value comes from the docker CLI's own env,
+// so it never shows up in argv (visible in process listings on the host).
+describe("execArgs", () => {
+  it("passes env names, never values", () => {
+    const args = execArgs("box", "echo $API_TOKEN", 60, ["API_TOKEN"]);
+    expect(args.slice(0, 3)).toEqual(["exec", "-e", "API_TOKEN"]);
+    expect(args.join(" ")).not.toMatch(/API_TOKEN=/);
+  });
+});
+
+describe.skipIf(!hasDocker)("LocalDockerSandbox env (integration)", () => {
+  it("sets a secret for one exec only", async () => {
+    const sbx = await LocalDockerSandbox.create();
+    try {
+      expect((await sbx.exec('printf %s "$API_TOKEN"', { env: { API_TOKEN: "s3cr3t-value" } })).stdout).toBe("s3cr3t-value");
+      expect((await sbx.exec('printf %s "${API_TOKEN:-unset}"')).stdout).toBe("unset");
+    } finally {
+      await sbx.kill();
+    }
+  }, 120_000);
+});
 
 describe.skipIf(!hasDocker)("LocalDockerSandbox (integration)", () => {
   let sbx: LocalDockerSandbox;

@@ -16,6 +16,19 @@ export type ToolCtx = {
   emit?: (event: RunEvent) => void;
   /** Live stdout chunks, forwarded as `stdout` RunEvents. */
   onStdout?: (chunk: string) => void;
+  /** The run's workspace secrets (feature 17). Absent = this run has none (no workspace, or a test). */
+  secrets?: SecretAccess;
+  /**
+   * Values of the secrets this call declared (Tool.secretNames), set by executeToolCall just for this call.
+   * Tools pass them as ExecOptions.env and nowhere else.
+   */
+  env?: Record<string, string>;
+};
+
+export type SecretAccess = {
+  names(): Promise<string[]>;
+  /** Decrypts the named secrets; throws (with the missing names) if any isn't set. */
+  load(names: string[]): Promise<Record<string, string>>;
 };
 
 export interface Tool<I> {
@@ -30,6 +43,11 @@ export interface Tool<I> {
    * before running (see core/authorize.ts).
    */
   risk: Risk;
+  /**
+   * Workspace secrets this call needs (feature 17): their values arrive in ctx.env for this call only, and
+   * are scrubbed from its output. Most tools need none.
+   */
+  secretNames?(input: I): string[];
   // Method syntax (not an arrow property) on purpose: method params are bivariant,
   // so Tool<{ command: string }> fits in a Tool<unknown>[] registry.
   execute(sbx: AgentSandbox, input: I, ctx: ToolCtx): Promise<string>;

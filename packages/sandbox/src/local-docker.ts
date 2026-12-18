@@ -35,6 +35,11 @@ const WORKDIR = "/workspace";
  * no privilege escalation, capped memory/cpu/pids. Not a security boundary on par
  * with a microVM (E2B), which is why prod uses E2B.
  */
+/** `docker exec` argv. Env vars go as `-e NAME` only: docker takes each value from the CLI's own env. */
+export function execArgs(id: string, cmd: string, secs: number, envNames: string[] = []): string[] {
+  return ["exec", ...envNames.flatMap((n) => ["-e", n]), "-w", WORKDIR, id, "timeout", "-k", "5", String(secs), "sh", "-c", cmd];
+}
+
 export class LocalDockerSandbox implements AgentSandbox {
   private constructor(
     readonly id: string,
@@ -95,10 +100,11 @@ export class LocalDockerSandbox implements AgentSandbox {
     const secs = Math.max(1, Math.ceil(timeoutMs / 1000));
     // `timeout` runs inside the container so the process tree there actually dies;
     // the host-side kill is a backstop in case docker exec itself hangs.
-    return docker(
-      ["exec", "-w", WORKDIR, this.id, "timeout", "-k", "5", String(secs), "sh", "-c", cmd],
-      { ...(o.onStdout ? { onStdout: o.onStdout } : {}), killAfterMs: timeoutMs + 10_000 },
-    );
+    return docker(execArgs(this.id, cmd, secs, Object.keys(o.env ?? {})), {
+      ...(o.onStdout ? { onStdout: o.onStdout } : {}),
+      ...(o.env ? { env: o.env } : {}),
+      killAfterMs: timeoutMs + 10_000,
+    });
   }
 
   async readFile(path: string): Promise<string> {

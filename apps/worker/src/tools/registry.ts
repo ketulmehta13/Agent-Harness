@@ -1,4 +1,5 @@
 import type { ToolSchema } from "@harness/shared";
+import { bashWithSecretsTool, listSecretsTool } from "./secret-tools.js";
 import { bashTool } from "./bash.js";
 import { makeGetToolDetails } from "./get-tool-details.js";
 import { memorySearchTool, readSkillTool, scratchpadTool } from "./memory-tools.js";
@@ -16,7 +17,8 @@ import { writeFileTool } from "./write-file.js";
 export { toToolSchema, toToolStub };
 
 /** Tools an agent can be given (the API validates agent configs against these names). */
-export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitCommitTool, gitPushTool] as AnyTool[];
+// Secret tools last: appending keeps the existing tools' order (the head of the prompt cache) unchanged.
+export const defaultTools: AnyTool[] = [bashTool, readFileTool, writeFileTool, gitCommitTool, gitPushTool, listSecretsTool, bashWithSecretsTool] as AnyTool[];
 
 /** Harness tools offered to every run (not agent-selectable): memory, skills, delegation, output. */
 const memoryTools = [memorySearchTool, scratchpadTool, readSkillTool, spawnHelperTool, sendToUserTool] as AnyTool[];

@@ -1,4 +1,4 @@
-import { prisma } from "@harness/db";
+import { loadSecrets, prisma, secretNames } from "@harness/db";
 import { runChannel } from "@harness/shared";
 import type { RunEvent, ToolCall } from "@harness/shared";
 import { executeToolCall } from "../tools/execute.js";
@@ -36,6 +36,9 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
   if (done?.output && typeof done.output === "object") return done.output as unknown as ToolOutcome;
 
   const sandbox = await sandboxFor(input.sandboxId);
+  // Workspace secrets (feature 17), decrypted only when a tool call declares it needs them.
+  const ws = (await prisma.run.findUnique({ where: { id: runId }, select: { workspaceId: true } }))?.workspaceId;
+  const secrets = ws ? { names: () => secretNames(prisma, ws), load: (names: string[]) => loadSecrets(prisma, ws, names) } : undefined;
 
   const redis = redisClient();
   const publish = (e: RunEvent) => void redis.publish(runChannel(input.workflowId), JSON.stringify(e)).catch(() => {});
@@ -46,7 +49,7 @@ export async function runTool(input: RunToolInput): Promise<ToolOutcome> {
       toolsWith(input.mcpTools ?? []),
       sandbox,
       // Live stdout goes straight to Redis: streaming through workflow history would bloat it.
-      { runId, userId: input.userId, step, index, emit: publish, onStdout: (chunk) => publish({ type: "stdout", step, chunk }) },
+      { runId, userId: input.userId, step, index, emit: publish, onStdout: (chunk) => publish({ type: "stdout", step, chunk }), ...(secrets ? { secrets } : {}) },
       llmSetup().maxToolOutputChars,
     ),
   );

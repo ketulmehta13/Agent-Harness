@@ -7,3 +7,4 @@ export * from "./template.js";
 export * from "./files.js";
 export * from "./memory.js";
 export * from "./workspace.js";
+export * from "./secrets.js";

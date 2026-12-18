@@ -75,6 +75,7 @@ export class E2BSandbox implements AgentSandbox {
       const r = await this.sbx.commands.run(cmd, {
         cwd: WORKDIR,
         timeoutMs: o.timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS,
+        ...(o.env ? { envs: o.env } : {}),
         onStdout: (s) => {
           stdout += s;
           o.onStdout?.(s);

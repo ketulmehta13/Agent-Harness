@@ -75,6 +75,24 @@ model Workspace {
   agents      Agent[]
   runs        Run[]
   templates   Template[]
+  secrets     Secret[]
+}
+
+/// A workspace secret (feature 17): an env var value a tool may ask for, e.g. GITHUB_TOKEN. Only AES-256-GCM
+/// ciphertext is stored, bound to "secret:<workspaceId>:<name>". Values never leave the API or worker:
+/// the API returns names, and the worker decrypts one only to put it in a sandbox command's env.
+model Secret {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// UPPER_SNAKE_CASE env var name.
+  name        String
+  ciphertext  String
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([workspaceId, name])
 }
 
 /// owner > approver > member > viewer. viewer: read only. member: start runs, edit agents.

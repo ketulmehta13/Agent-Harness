@@ -6,6 +6,8 @@ import type { AnyTool } from "./types.js";
 export function toToolSchema(tool: AnyTool): ToolSchema {
   if (tool.inputJsonSchema) return { name: tool.name, description: tool.description, inputSchema: tool.inputJsonSchema };
   const { $schema: _ignored, ...inputSchema } = z.toJSONSchema(tool.schema) as Record<string, unknown>;
+  // A no-input tool comes out without "required"; strict tool schemas want it listed, even empty.
+  if (inputSchema.type === "object" && !("required" in inputSchema)) inputSchema.required = [];
   return { name: tool.name, description: tool.description, inputSchema };
 }
 

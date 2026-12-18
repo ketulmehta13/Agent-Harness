@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WorkspaceSecrets } from "@/components/app/workspace-secrets";
 import { useActiveWorkspace, useInvites, useMembers, useSwitchWorkspace, useWorkspaceActions, useWorkspaces } from "@/hooks/workspaces";
 import { useSession } from "@/lib/session";
 
@@ -47,10 +48,11 @@ export default function WorkspacePage() {
     <div className="max-w-4xl space-y-4">
       <PageHeader
         title={active.name}
-        description={active.personal ? "Your personal workspace: only you can see it." : `Members and invites. You are ${active.role === "owner" || active.role === "approver" ? "an" : "a"} ${active.role}.`}
+        description={active.personal ? "Your personal workspace: only you can see it." : `Members, invites and secrets. You are ${active.role === "owner" || active.role === "approver" ? "an" : "a"} ${active.role}.`}
       />
       {owner && !active.personal && <Rename key={active.id} id={active.id} name={active.name} />}
       <Members wsId={active.id} owner={owner} personal={active.personal} />
+      <WorkspaceSecrets key={`secrets-${active.id}`} wsId={active.id} owner={owner} />
       {owner && !active.personal && <Invites wsId={active.id} />}
       {active.personal && (
         <p className="surface p-5 text-sm text-muted-foreground">

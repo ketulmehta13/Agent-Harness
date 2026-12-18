@@ -1,6 +1,14 @@
 export type ExecResult = { stdout: string; stderr: string; exitCode: number };
 
-export type ExecOptions = { timeoutMs?: number; onStdout?: (s: string) => void };
+export type ExecOptions = {
+  timeoutMs?: number;
+  onStdout?: (s: string) => void;
+  /**
+   * Extra env vars for this one command only (workspace secrets, feature 17). Never written to the
+   * sandbox's files or its default env, and never put in a host command line.
+   */
+  env?: Record<string, string>;
+};
 
 /**
  * Where agent-generated commands run. Never the host.

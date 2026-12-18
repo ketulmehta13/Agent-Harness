@@ -8,7 +8,8 @@
     "./files": "./src/files.ts",
     "./memory": "./src/memory.ts",
     "./template": "./src/template.ts",
-    "./workspace": "./src/workspace.ts"
+    "./workspace": "./src/workspace.ts",
+    "./secrets": "./src/secrets.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
