@@ -90,7 +90,8 @@ function primaryFromEnv(env: NodeJS.ProcessEnv, maxRetries?: number): ProviderSe
     if (!apiKey) throw new Error("LLM_PROVIDER=groq but GROQ_API_KEY is empty. Add it to .env.");
     const model = env.LLM_MODEL || GROQ_DEFAULT_MODEL;
     return {
-      provider: new OpenAICompatProvider({ baseUrl: GROQ_BASE_URL, apiKey, ...(maxRetries !== undefined ? { maxRetries } : {}) }),
+      // LLM_BASE_URL points the same OpenAI-compatible client elsewhere (a proxy, or the E2E suite's mock model).
+      provider: new OpenAICompatProvider({ baseUrl: env.LLM_BASE_URL || GROQ_BASE_URL, apiKey, ...(maxRetries !== undefined ? { maxRetries } : {}) }),
       model,
       label: `groq · ${model}`,
       maxToolOutputChars: outputCap(GROQ_TOOL_OUTPUT_CHARS),

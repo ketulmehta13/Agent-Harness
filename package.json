@@ -24,6 +24,7 @@
     "start-run": "pnpm --filter @harness/scripts start-run",
     "approve-run": "pnpm --filter @harness/scripts approve-run",
     "evals": "pnpm --filter @harness/evals evals",
+    "e2e": "pnpm --filter @harness/e2e e2e",
     "webhook-secret": "pnpm --filter @harness/scripts webhook-secret"
   },
   "devDependencies": {

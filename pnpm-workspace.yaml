@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "evals"
+  - "e2e"
   - "scripts"
 allowBuilds:
   "@prisma/client": true

@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.base.json",
+  // Init scripts passed to page.addInitScript run in the browser, so window and localStorage need the DOM types.
+  "compilerOptions": { "lib": ["ES2023", "DOM"] },
+  "include": ["*.ts", "tests/*.ts"]
+}

@@ -15,3 +15,9 @@ next-env.d.ts
 .data/
 # Written by `next dev` on every run (agent notes); not project docs
 apps/web/AGENTS.md
+
+# E2E suite: Next build folder, Playwright output, run files
+.next-e2e/
+e2e/test-results/
+e2e/playwright-report/
+e2e/.data/

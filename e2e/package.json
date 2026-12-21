@@ -1,0 +1,22 @@
+{
+  "name": "@harness/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "stack": "tsx stack.ts",
+    "web": "tsx web.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@temporalio/testing": "^1.28.0",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3"
+  },
+  "dependencies": {
+    "@harness/db": "workspace:*"
+  }
+}

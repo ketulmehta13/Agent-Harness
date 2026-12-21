@@ -3,6 +3,10 @@
 // Sentinel values make a leak easy to spot: if one shows up anywhere, the test names it.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { OpenAICompatProvider } from "@harness/llm";
+import type * as RunActivities from "../activities/run.js";
+import type * as SandboxActivities from "../activities/sandbox.js";
+import type * as Registry from "../tools/registry.js";
+import type * as AgentCore from "./agent-core.js";
 
 const SECRETS = {
   GROQ_API_KEY: "SENTINEL-groq-key",
@@ -40,11 +44,24 @@ afterAll(() => {
   }
 });
 
+// The worker modules pull in Prisma, Temporal and the tool registry: a cold import can take 10+ s on
+// a loaded machine. Load them once here, under their own timeout, so the tests measure behaviour only.
+let mods: { run: typeof RunActivities; core: typeof AgentCore; registry: typeof Registry; sandbox: typeof SandboxActivities };
+beforeAll(async () => {
+  const [run, core, registry, sandbox] = await Promise.all([
+    import("../activities/run.js"),
+    import("./agent-core.js"),
+    import("../tools/registry.js"),
+    import("../activities/sandbox.js"),
+  ]);
+  mods = { run, core, registry, sandbox };
+}, 60_000);
+
 describe("secrets never reach the model or the sandbox (rule 4)", () => {
-  it("run config, system prompt, first message and tool schemas contain no secret", async () => {
-    const { runConfig } = await import("../activities/run.js");
-    const { systemPrompt, firstMessage, DEFAULT_ENVIRONMENT } = await import("./agent-core.js");
-    const { offeredToolSchemas } = await import("../tools/registry.js");
+  it("run config, system prompt, first message and tool schemas contain no secret", () => {
+    const { runConfig } = mods.run;
+    const { systemPrompt, firstMessage, DEFAULT_ENVIRONMENT } = mods.core;
+    const { offeredToolSchemas } = mods.registry;
 
     const agent = { systemPrompt: "Be brief.", model: null, tools: [], maxSteps: 10, allowOut: ["github.com"] };
     // runConfig gets the whole env, secrets included: it must pick settings, not copy values.
@@ -60,7 +77,7 @@ describe("secrets never reach the model or the sandbox (rule 4)", () => {
   });
 
   it("creating the sandbox passes no env and no secret", async () => {
-    const { createSandbox } = await import("../activities/sandbox.js");
+    const { createSandbox } = mods.sandbox;
     await createSandbox({ runId: "r-secrets", allowOut: ["github.com"] });
 
     expect(sandboxCalls).toHaveLength(1);

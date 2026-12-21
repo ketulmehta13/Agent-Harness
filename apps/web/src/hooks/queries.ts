@@ -1,7 +1,8 @@
 // Server state: every API read and write the dashboard does, as TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TaskTemplate } from "@harness/shared";
-import { api, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool, type RunFile, type LlmKeys, type LlmKeyProvider } from "@/lib/api";
+import { isActive } from "@/lib/run-live";
+import { api, ApiError, type Agent, type AgentInput, type InboxMessage, type Me, type Run, type RunDetail, type Schedule, type BudgetStatus, type UsageReport, type NotificationSettings, type TelegramLink, type Connector, type ConnectorInput, type ConnectorPreset, type DiscoveredTool, type RunFile, type LlmKeys, type LlmKeyProvider } from "@/lib/api";
 
 export const keys = {
   me: ["me"] as const,
@@ -31,7 +32,19 @@ export function useRuns(filters: RunFilters) {
   });
 }
 
-export const useRun = (id: string) => useQuery({ queryKey: keys.run(id), queryFn: () => api<RunDetail>(`/runs/${encodeURIComponent(id)}`) });
+/**
+ * The worker writes the run row in its first activity, a moment after POST /runs answers. Opening the run
+ * page in that gap (or while the worker is busy) gets a 404, so keep asking for ~15 s before "not found".
+ */
+export const useRun = (id: string) =>
+  useQuery({
+    queryKey: keys.run(id),
+    queryFn: () => api<RunDetail>(`/runs/${encodeURIComponent(id)}`),
+    retry: (n, err) => (err instanceof ApiError && err.status === 404 ? n < 15 : !(err instanceof ApiError && err.status < 500) && n < 2),
+    retryDelay: 1_000,
+    // Live updates come over SSE; this slow re-read is the safety net for an event the stream lost.
+    refetchInterval: (q) => (q.state.data && isActive(q.state.data.status) ? 10_000 : false),
+  });
 
 /** A run's attached and produced files. Polled while the run is active: outputs are saved at each answer and at the end. */
 export const useRunFiles = (id: string, live: boolean) =>

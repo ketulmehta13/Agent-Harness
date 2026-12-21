@@ -27,7 +27,7 @@ import { keys, useRun, useRunActions } from "@/hooks/queries";
 import { useRunStream, type StreamState } from "@/hooks/use-run-stream";
 import { ApiError } from "@/lib/api";
 import { roleAtLeast } from "@harness/shared/workspace";
-import { foldLive, isActive, type Live } from "@/lib/run-live";
+import { foldLive, isActive, TERMINAL, type Live } from "@/lib/run-live";
 import { terminalText } from "@/lib/terminal";
 import { fromSteps, withLive } from "@/lib/timeline";
 
@@ -67,7 +67,9 @@ export default function RunPage() {
   );
 
   const data = run.data;
-  const status = live.status ?? data?.status ?? "QUEUED";
+  // A final status saved in the database wins over the live one: if the stream missed the last event
+  // (a reconnect at the wrong moment), the page must not stay on "Running" forever.
+  const status = data && TERMINAL.includes(data.status) ? data.status : (live.status ?? data?.status ?? "QUEUED");
   useRunStream(id, Boolean(data) && isActive(data?.status ?? "QUEUED"), onEvent, setStream);
 
   const base = useMemo(() => fromSteps(data?.steps ?? []), [data?.steps]);
