@@ -21,3 +21,6 @@ apps/web/AGENTS.md
 e2e/test-results/
 e2e/playwright-report/
 e2e/.data/
+
+# Playwright E2E suite: kept locally (pnpm e2e), not published.
+/e2e/

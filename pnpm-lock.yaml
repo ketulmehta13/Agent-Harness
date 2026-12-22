@@ -487,9 +487,6 @@ importers:
 
   packages/sandbox:
     dependencies:
-      '@harness/shared':
-        specifier: workspace:*
-        version: link:../shared
       e2b:
         specifier: ^2.68.0
         version: 2.68.0
