@@ -1,15 +1,19 @@
 "use client";
-import { Bot, Brain, CalendarClock, Inbox, LayoutTemplate, Mic, PlayCircle, Plug, ScrollText, Settings, Store } from "lucide-react";
+// Mic and Store icons go back in this import when Voice / Marketplace return to the menu.
+import { Bot, Brain, CalendarClock, Inbox, LayoutTemplate, PlayCircle, Plug, ScrollText, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
+// HIDDEN (2026-12-22): Marketplace and Voice are out of the menu and the ⌘K list (both use NAV) because
+// few users need them yet. Their pages, API routes and tests stay: /marketplace and /voice still open by URL.
+// To show them again, uncomment the two lines below and restore the Mic and Store imports.
 export const NAV = [
   { href: "/runs", label: "Runs", icon: PlayCircle },
   { href: "/templates", label: "Templates", icon: LayoutTemplate },
-  { href: "/marketplace", label: "Marketplace", icon: Store },
+  // { href: "/marketplace", label: "Marketplace", icon: Store },
   { href: "/messages", label: "Messages", icon: Inbox },
-  { href: "/voice", label: "Voice", icon: Mic },
+  // { href: "/voice", label: "Voice", icon: Mic },
   { href: "/agents", label: "Agents", icon: Bot },
   { href: "/connectors", label: "Connectors", icon: Plug },
   { href: "/memory", label: "Memory", icon: Brain },

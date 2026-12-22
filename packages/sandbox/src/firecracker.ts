@@ -1,3 +1,5 @@
+// HIDDEN / EXPERIMENTAL (2026-12-22): not offered to users and no real VM booted yet; only SANDBOX=firecracker
+// in .env selects it. Kept for later, do not remove.
 // Self-hosted microVM sandbox (feature 23): one Firecracker VM per run, KVM-isolated, no network device at all.
 // Commands go to an exec agent in the guest over vsock (fc-agent.ts); the VM is configured over its API socket
 // (fc-api.ts). Needs a Linux host with /dev/kvm, the firecracker binary, a kernel and a rootfs built with
